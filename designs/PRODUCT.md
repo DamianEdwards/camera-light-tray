@@ -20,12 +20,15 @@ belongs in the full settings window.
 
 ## Confirmed product truth
 
-- Automation is opt-in. Only selected apps, selected trigger cameras and
-  selected lights participate.
-- No selected apps means no automatic activation, not every app.
+- Automation is opt-in. Only selected trigger cameras and selected lights
+  participate.
+- Any app is the default trigger (added at the user's request after the browser
+  exploration). Users can instead choose Only specific apps; in that mode, no
+  selected apps means no automatic activation, not every app.
 - No specific trigger-camera selection currently means all cameras.
-- Selected app activity is a union: the lights stay on while any selected
-  app uses a monitored camera.
+- Trigger app activity is a union: the lights stay on while any trigger app
+  (every app in Any app mode, otherwise any selected app) uses a monitored
+  camera.
 - Camera uncertainty must not be interpreted as camera-off.
 - Restore only changes owned by this application. Preserve pre-existing
   light states and respect external edits.
@@ -52,8 +55,10 @@ of the original product illustrations. The other compositions remain references.
 
 - This browser artifact simulates direct controls. The native implementation
   now provides serialized manual power, brightness and temperature operations.
-- An explicit "Any app" mode is a possible future feature, not today's implicit
-  meaning of an empty selection. It is deliberately absent from the prototype.
+- Resolved: an explicit "Any app" mode is now the native default, added at the
+  user's request after this exploration. It is deliberately absent from the
+  prototype. An empty selection in Only specific apps mode still never means
+  every app.
 - Proposed manual edits suspend automatic control of that light until the
   current activation ends or the user explicitly resumes it. This requires
   implementation and acceptance tests before release.

@@ -125,11 +125,12 @@ internal sealed class AppSession
             lock (_gate)
             {
                 var triggers = PreviewTrigger.Include(settings);
-                var active = _snapshot?.Apps.Where(a => a.Status == CameraStatus.Active &&
-                    triggers.Apps.Any(s => s.Enabled && s.Key.Equals(a.Key, StringComparison.OrdinalIgnoreCase))).Select(a => a.Name).ToArray() ?? [];
+                var active = _snapshot?.Apps.Where(a => a.Status == CameraStatus.Active && triggers.IsTriggerApp(a.Key)).Select(a => a.Name).ToArray() ?? [];
                 int count = settings.Apps.Count(a => a.Enabled);
+                string apps = settings.TriggerOnAnyApp ? "Any app" :
+                    count == 0 ? "Built-in preview" : $"{count} selected {(count == 1 ? "app" : "apps")} + preview";
                 return active.Length > 0 ? string.Join(", ", active) :
-                    (count == 0 ? "Built-in preview" : $"{count} selected {(count == 1 ? "app" : "apps")} + preview") + " · " +
+                    apps + " · " +
                     (settings.CameraIds.Count == 0 ? "all cameras" : $"{settings.CameraIds.Count} selected {(settings.CameraIds.Count == 1 ? "camera" : "cameras")}");
             }
         }
@@ -186,8 +187,8 @@ internal sealed class AppSession
         });
         if (!demo) _automation.Recover(storage.Load("ownership.json", AppJson.Default.OwnershipJournal) ?? new([]));
         if (_automation.Owned.Count > 0) _decision.HoldRecoveredOwnership();
-        _log.LogInformation("Preferences loaded; enabled={Enabled}, selectedApps={SelectedApps}, selectedCameras={SelectedCameras}, lights={Lights}, recoveredOwnership={OwnedLights}, isolated={Isolated}, demo={Demo}",
-            _settings.AutomationEnabled, _settings.Apps.Count(a => a.Enabled), _settings.CameraIds.Count,
+        _log.LogInformation("Preferences loaded; enabled={Enabled}, anyApp={AnyApp}, selectedApps={SelectedApps}, selectedCameras={SelectedCameras}, lights={Lights}, recoveredOwnership={OwnedLights}, isolated={Isolated}, demo={Demo}",
+            _settings.AutomationEnabled, _settings.TriggerOnAnyApp, _settings.Apps.Count(a => a.Enabled), _settings.CameraIds.Count,
             _settings.Lights.Count, _automation.Owned.Count, isolated, demo);
         // Isolated worktree launches must never inherit enabled automation from another run.
         if (isolated) _settings.AutomationEnabled = false;
@@ -196,6 +197,7 @@ internal sealed class AppSession
         {
             Interfaces = [new("demo", "Example LAN", "192.0.2.1", "255.255.255.0")];
             _settings.InterfaceId = "demo";
+            _settings.TriggerOnAnyApp = false;
             _settings.Apps = [new("demo:meeting", "Example Meeting", true), new("demo:studio", "Example Studio", false)];
             _settings.Lights = [new("demo:light", "Key Light", "192.0.2.10", 9123, "demo", true) { ProductName = "Elgato Key Light" },
                 new("demo:air", "Key Light Air", "192.0.2.11", 9123, "demo", true) { ProductName = "Elgato Key Light Air" }];
@@ -242,13 +244,18 @@ internal sealed class AppSession
                 _lastInventory == default ? null : (double?)(now - _lastInventory).TotalMilliseconds,
                 _inventoryStarted == default ? null : (double?)(now - _inventoryStarted).TotalMilliseconds);
             _activityLogKey = key;
-            _log.LogInformation("Activity inputs; selectedCameras={SelectedCameras}, availableCameras={AvailableCameras}, unmatchedStreamingPids={UnmatchedStreamingPids}, selectedActive={SelectedActive}, selectedUnknown={SelectedUnknown}, selectedAppStates={SelectedAppStates}",
+            // With every app triggering, only active apps are listed; unknown applies to all of them.
+            string appStates = string.Join(",", triggers.TriggerOnAnyApp ?
+                (_snapshot?.Apps.Where(a => a.Status == CameraStatus.Active) ?? []).Select(a => $"{Token(a.Key)}:{a.Status}") :
+                triggers.Apps.Where(a => a.Enabled).Select(a => $"{Token(a.Key)}:{_snapshot?.Apps.FirstOrDefault(p => p.Key.Equals(a.Key, StringComparison.OrdinalIgnoreCase))?.Status}"));
+            _log.LogInformation("Activity inputs; anyApp={AnyApp}, selectedCameras={SelectedCameras}, availableCameras={AvailableCameras}, unmatchedStreamingPids={UnmatchedStreamingPids}, selectedActive={SelectedActive}, selectedUnknown={SelectedUnknown}, selectedAppStates={SelectedAppStates}",
+                triggers.TriggerOnAnyApp,
                 _settings.CameraIds.Count == 0 ? "all" : string.Join(",", _settings.CameraIds.Select(Token)),
                 string.Join(",", _sensorCameras.Select(c => Token(c.Id))),
                 string.Join(",", _sensor.StreamingProcesses.Except(_sensorProcesses.Select(p => p.Pid)).Except(_sensorOtherOwners)),
-                _snapshot?.Apps.Count(a => a.Status == CameraStatus.Active && triggers.Apps.Any(s => s.Enabled && s.Key.Equals(a.Key, StringComparison.OrdinalIgnoreCase))),
-                _snapshot?.Apps.Count(a => a.Status == CameraStatus.Unknown && triggers.Apps.Any(s => s.Enabled && s.Key.Equals(a.Key, StringComparison.OrdinalIgnoreCase))),
-                string.Join(",", triggers.Apps.Where(a => a.Enabled).Select(a => $"{Token(a.Key)}:{_snapshot?.Apps.FirstOrDefault(p => p.Key.Equals(a.Key, StringComparison.OrdinalIgnoreCase))?.Status}")));
+                _snapshot?.Apps.Count(a => a.Status == CameraStatus.Active && triggers.IsTriggerApp(a.Key)),
+                _snapshot?.Apps.Count(a => a.Status == CameraStatus.Unknown && triggers.IsTriggerApp(a.Key)),
+                appStates);
         }
     }
     private void Save() => _storage.Save("settings.json", _settings, AppJson.Default.Settings);
@@ -259,8 +266,8 @@ internal sealed class AppSession
             lock (_gate)
             {
                 action(_settings); _settings.Validate(); Save();
-                _log.LogInformation("Settings saved; operation={Operation}, enabled={Enabled}, selectedApps={SelectedApps}, selectedCameras={SelectedCameras}, autoLights={AutoLights}, debounceMs={DebounceMs}, graceMs={GraceMs}, appTokens={AppTokens}, cameraTokens={CameraTokens}",
-                    operation, _settings.AutomationEnabled, _settings.Apps.Count(a => a.Enabled), _settings.CameraIds.Count,
+                _log.LogInformation("Settings saved; operation={Operation}, enabled={Enabled}, anyApp={AnyApp}, selectedApps={SelectedApps}, selectedCameras={SelectedCameras}, autoLights={AutoLights}, debounceMs={DebounceMs}, graceMs={GraceMs}, appTokens={AppTokens}, cameraTokens={CameraTokens}",
+                    operation, _settings.AutomationEnabled, _settings.TriggerOnAnyApp, _settings.Apps.Count(a => a.Enabled), _settings.CameraIds.Count,
                     _settings.Lights.Count(l => l.Enabled), _settings.ActivationMilliseconds, _settings.LeaveMilliseconds,
                     string.Join(",", _settings.Apps.Where(a => a.Enabled).Select(a => Token(a.Key))), string.Join(",", _settings.CameraIds.Select(Token)));
             }
@@ -686,6 +693,7 @@ internal sealed class AppSession
         s.Apps.Add(new(app.Key, app.Name, enabled));
     });
     internal void ClearApps() => Change(s => s.Apps = s.Apps.Select(a => a with { Enabled = false }).ToList());
+    internal void SetTriggerOnAnyApp(bool value) => Change(s => s.TriggerOnAnyApp = value);
     internal void AddApp()
     {
         string path = AppPath.Trim().Trim('"');
@@ -956,11 +964,15 @@ internal sealed class AppSession
         }
         NotifySensor();
     }
-    internal void DemoCapture(bool active, bool preview = false)
+    internal void DemoCapture(bool active, bool preview = false, string appKey = "demo:meeting")
     {
-        lock (_gate) _snapshot = new(1, Revision + 1, 1, DateTimeOffset.UtcNow, true, "Synthetic capture.",
-            [new(preview ? PreviewTrigger.Key : "demo:meeting", preview ? PreviewTrigger.Name : "Example Meeting",
-                active ? CameraStatus.Active : CameraStatus.Inactive)]);
+        lock (_gate)
+        {
+            string name = _catalog.FirstOrDefault(a => a.Key == appKey)?.Name ?? appKey;
+            _snapshot = new(1, Revision + 1, 1, DateTimeOffset.UtcNow, true, "Synthetic capture.",
+                [new(preview ? PreviewTrigger.Key : appKey, preview ? PreviewTrigger.Name : name,
+                    active ? CameraStatus.Active : CameraStatus.Inactive)]);
+        }
         Notify();
     }
     internal async Task StopAsync()

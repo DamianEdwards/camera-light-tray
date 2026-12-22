@@ -14,6 +14,9 @@ internal static partial class PackageContext
     // The package's own LocalState, so data is explicit and removed with the package.
     internal static string DataDirectory => Path.Combine(ApplicationData.Current.LocalFolder.Path, "Data");
 
+    // Includes the version, architecture and publisher hash of the installed package.
+    internal static string FullName => Windows.ApplicationModel.Package.Current.Id.FullName;
+
     private static bool DetectPackage()
     {
         uint length = 0;

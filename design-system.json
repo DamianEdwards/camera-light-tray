@@ -43,7 +43,9 @@
       "navigation": "Memoized by page/theme; native hover survives background updates.",
       "popupButtons": "Memoized controls; stable owned native state brushes; 36-DIP power button with 6-DIP padding plus 1-DIP native border contains 20-DIP SVG",
       "manualControl": "Serialized per-light edits; preserve untouched fields; Resume auto or activation completion ends override; physical readbacks confirm state.",
-      "triggerSelection": "Built-in preview implicitly included for the current process only; other apps must be selected. Preview respects automation/pause and camera filters; suggestions and new lights never opt in automatically.",
+      "triggerSelection": "Any app is the default trigger. Only specific apps is an explicit choice: the built-in preview is implicitly included for the current process only, other apps must be selected and an empty selection never means every app. Preview respects automation/pause and camera filters; suggestions and new lights never opt in automatically.",
+      "appsMode": { "control": "Native RadioButtons", "options": ["Any app (default)", "Only specific apps"], "automationId": "TriggerApps" },
+      "about": "Settings page with app icon and name, selectable version, source commit, package identity or development-build note, runtime and GitHub Releases/issues links; the app does not update itself.",
       "evidence": {
         "screenshots": ["artifacts\\studio-smoke-data\\studio-on.png", "artifacts\\studio-smoke-data\\studio-settings.png"],
         "kind": "Synthetic native client-area renders; not physical hardware evidence",

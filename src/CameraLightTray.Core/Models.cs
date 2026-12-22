@@ -17,17 +17,29 @@ public sealed record LightDevice(string Id, string Name, string Host, int Port, 
     public string? ProductName { get; init; }
 }
 public sealed record LightState(int On, int Brightness, int Temperature);
-public sealed record Settings
+public sealed record Settings : IJsonOnDeserialized
 {
+    private bool? _triggerOnAnyApp;
     public bool AutomationEnabled { get; set; }
     public bool StartAtLogin { get; set; }
     public AppearanceMode Appearance { get; set; }
+    // Any app is the default. Apps below only filter triggers when this is false.
+    public bool TriggerOnAnyApp { get => _triggerOnAnyApp ?? true; set => _triggerOnAnyApp = value; }
     public int ActivationMilliseconds { get; set; } = 500;
     public int LeaveMilliseconds { get; set; } = 2500;
     public string InterfaceId { get; set; } = "";
     public List<string> CameraIds { get; set; } = [];
     public List<AppChoice> Apps { get; set; } = [];
     public List<LightDevice> Lights { get; set; } = [];
+
+    // With specific apps, an empty selection never means every app.
+    [JsonIgnore] public bool HasTriggerApps => TriggerOnAnyApp || Apps.Any(a => a.Enabled);
+    public bool IsTriggerApp(string appKey) => TriggerOnAnyApp ||
+        Apps.Any(a => a.Enabled && a.Key.Equals(appKey, StringComparison.OrdinalIgnoreCase));
+
+    // Preferences saved before this option existed keep triggering on only the apps they selected.
+    void IJsonOnDeserialized.OnDeserialized() =>
+        _triggerOnAnyApp ??= !(Apps?.Any(a => a is { Enabled: true }) ?? false);
 
     public void Validate()
     {
