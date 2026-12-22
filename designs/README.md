@@ -43,7 +43,7 @@ ownership/restoration behavior; these controls have not been wired to it.
 
 Unknown power is not depicted as off or as a pressed power button. An offline
 light shows a question badge and last-known adjustment values. Unknown camera
-activity holds automatic states. Suggestions, helper diagnostics and privacy
+activity holds automatic states. Suggestions, monitor diagnostics and privacy
 details are progressively disclosed rather than repeated around the controls.
 
 The compact prototype is not a native tray implementation. Production work

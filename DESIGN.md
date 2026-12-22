@@ -41,7 +41,7 @@ components:
 Studio is the implemented native Windows design, approved November 6, 2026:
 > love the first one, 'Studio'. The icons for the lights need refinement to better match the real products, but they're a good start. Go ahead and implement the Studio design, commit and push all changes when complete.
 
-The flyout puts equipment, physical power and visible adjustments first; the cog opens native settings. Both windows use one saved System/Light/Dark preference under General. System follows Windows app colors live. The platform is Windows 11 x64, .NET 11, Microsoft UI Reactor / WinUI 3, Native AOT and the shared Windows App SDK. Normal monitoring needs no elevation or helper.
+The flyout puts equipment, physical power and visible adjustments first; the cog opens native settings. Both windows use one saved System/Light/Dark preference under General. System follows Windows app colors live. The platform is Windows 11 x64 and ARM64, .NET 11, Microsoft UI Reactor / WinUI 3, Native AOT and the shared Windows App SDK. Normal monitoring needs no elevation or helper.
 **Key Characteristics:** recognizable original equipment SVGs; separate power and automation; honest uncertainty; progressively disclosed setup and diagnostics.
 Authority: `src\CameraLightTray.App\UI\Studio.cs`, `UI\Dashboard.cs`, `Program.cs` WindowSpecs and `Native\FlyoutPlacement.cs`; context: `README.md` and `designs\PRODUCT.md`.
 `artifacts\studio-smoke-data\studio-on.png` and `studio-settings.png` are synthetic native client-area renders, not hardware readings or window-chrome captures. Apps selection targets now follow the corrected 44-DIP source; screenshot recapture follows.

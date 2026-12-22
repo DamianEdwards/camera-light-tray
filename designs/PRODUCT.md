@@ -29,7 +29,7 @@ belongs in the full settings window.
 - Camera uncertainty must not be interpreted as camera-off.
 - Restore only changes owned by this application. Preserve pre-existing
   light states and respect external edits.
-- Monitoring runs as the normal user. The legacy helper is not a prerequisite.
+- Monitoring runs as the normal user; no helper or service is needed.
 - Preview is explicitly started, stays local, and does not record.
 - Networking binds to the selected LAN interface; do not change VPN routes.
 

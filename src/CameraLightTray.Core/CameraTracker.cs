@@ -1,6 +1,6 @@
 namespace CameraLightTray.Core;
 
-// State is scoped to an ETW epoch and process creation time, never to a bare PID.
+// State is scoped to a sensor continuity epoch and process creation time, never to a bare PID.
 public sealed class CameraTracker(long? baselineStart = null)
 {
     private sealed class Entry(ProcessIdentity identity, bool baselineKnown)

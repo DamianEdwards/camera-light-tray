@@ -244,7 +244,7 @@ function cameraPage() {
       ${prototype.cameras.map((camera, index) => `<div class="choice-entry">${icon('camera')}<label><span>${camera.name}<small>${camera.description}${camera.selected && !prototype.allCameras ? ' · selected' : ''}</small></span><input type="checkbox" data-camera="${index}" ${prototype.allCameras || camera.selected ? 'checked' : ''} ${prototype.allCameras ? 'disabled' : ''} aria-label="Trigger on ${camera.name}"></label></div>`).join('')}
     </div>
     <div class="context-banner">${icon('info')}<div><strong>Preview is a separate action</strong><p>A camera preview only triggers lights when Camera Light Tray is also selected under Apps.</p><button class="text-button" data-preview-note>Open local preview</button></div></div>
-    <details class="detail-disclosure"><summary>Camera status and troubleshooting</summary><p>Unknown means the monitor does not have sufficient fresh information. It keeps owned lights in their existing state rather than guessing the camera is off. Unavailable cameras need a new selection, not helper installation.</p></details>`;
+    <details class="detail-disclosure"><summary>Camera status and troubleshooting</summary><p>Unknown means the monitor does not have sufficient fresh information. It keeps owned lights in their existing state rather than guessing the camera is off. Unavailable cameras need a new selection, not any extra installation.</p></details>`;
 }
 
 function lightsPage() {
@@ -264,7 +264,7 @@ function automationPage() {
     <div class="setting-row"><div><strong>Enable automation</strong><p>${apps ? 'Selected lights will follow your camera activity.' : 'Choose apps before automation can turn lights on.'}</p></div><input type="checkbox" aria-label="Enable simulated automation" data-enable ${prototype.enableAutomation ? 'checked' : ''}></div>
     <div class="setting-row"><div><strong>Ignore brief camera checks</strong><p>Wait before turning lights on.</p></div><select aria-label="Activation delay"><option>0.5 seconds</option><option>1 second</option><option>2 seconds</option></select></div>
     <div class="setting-row"><div><strong>Keep lights on after capture stops</strong><p>A little breathing room between calls.</p></div><select aria-label="Leave grace"><option>2.5 seconds</option><option>5 seconds</option><option>10 seconds</option></select></div>
-    <details class="detail-disclosure" ${prototype.cameraUnknown ? 'open' : ''}><summary>Monitor details</summary><p>${prototype.cameraUnknown ? 'Camera state unknown. Keeping owned lights unchanged and checking for fresh reports.' : 'Example monitor connected. Automatic retries recover transient failures.'}</p><p>Normal monitoring does not need elevation or the optional legacy helper.</p></details>`;
+    <details class="detail-disclosure" ${prototype.cameraUnknown ? 'open' : ''}><summary>Monitor details</summary><p>${prototype.cameraUnknown ? 'Camera state unknown. Keeping owned lights unchanged and checking for fresh reports.' : 'Example monitor connected. Automatic retries recover transient failures.'}</p><p>Normal monitoring does not need elevation or any installed helper.</p></details>`;
 }
 
 function generalPage() {
@@ -272,7 +272,6 @@ function generalPage() {
     <div class="setting-row"><div><strong>Start at sign-in</strong><p>Start quietly in the tray. No administrator prompt.</p></div><input type="checkbox" data-startup aria-label="Simulate start at sign-in preference" ${prototype.startup ? 'checked' : ''}></div>
     <div class="setting-row"><div><strong>Appearance</strong><p>Light and dark examples for this review.</p></div><select id="settings-appearance" aria-label="Settings appearance"><option value="light" ${prototype.appearance === 'light' ? 'selected' : ''}>Light</option><option value="dark" ${prototype.appearance === 'dark' ? 'selected' : ''}>Dark</option></select></div>
     <div class="setting-row"><div><strong>When the window closes</strong><p>Stay in the tray. Camera preview stops.</p></div><span class="connection-label">Keep running</span></div>
-    <details class="detail-disclosure"><summary>Experimental tools</summary><p>The optional legacy ETW helper is a diagnostic tool, not a setup requirement. Installation needs elevation; do not use it to fix normal sensor or LAN issues.</p><button class="text-button" data-helper-note>Legacy helper details</button></details>
     <details class="detail-disclosure"><summary>Privacy</summary><p>Background monitoring reads camera activity metadata. Explicit preview stays local and never records or uploads frames. The application sends no telemetry.</p></details>`;
 }
 
@@ -324,7 +323,6 @@ document.addEventListener('click', event => {
   if (target.dataset.showAll !== undefined) { prototype.showAllApps = !prototype.showAllApps; renderSettings(); return; }
   if (target.dataset.addExecutable !== undefined) { notice('Mockup only: executable selection will use a native file picker. No files were read.'); return; }
   if (target.dataset.previewNote !== undefined) { notice('Preview belongs in a separate, explicit panel. This mockup never opens a camera.'); return; }
-  if (target.dataset.helperNote !== undefined) { notice('Legacy diagnostics only. No installation or elevation is performed in this mockup.'); return; }
   if (target.dataset.connectionTest !== undefined) { notice('Simulated connection test only. The mockup makes no device requests.'); return; }
   if (target.dataset.discover !== undefined) { applyScenario('discovering'); changeView('focus'); document.querySelector('#scenario').value = 'discovering'; return; }
   if (target.dataset.finishDiscovery !== undefined) { applyScenario('idle'); document.querySelector('#scenario').value = 'idle'; prototype.lights.forEach(light => light.auto = false); renderFlyout(); notice('Example discovery found two lights. Both are disabled until selected.'); return; }
