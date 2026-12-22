@@ -22,6 +22,8 @@ namespace CameraLightTray.App;
 internal static class Program
 {
     private static int s_relaunches;
+    // Smoke runs never ask Windows for the foreground, so they simulate a refusal here.
+    private static bool s_smokeRefusesFocus;
 
     // Returns the data-directory lock, or null once this launch has been handed to the instance that holds it.
     private static FileStream? AcquireOrRedirect(string directory, string[] args, out int exitCode)
@@ -149,7 +151,8 @@ internal static class Program
                     flyout?.Hide();
                     log.LogInformation("Tray popup dismissed; reason={Reason}", reason);
                 }
-                ReactorWindow ShowFlyout()
+                // Returns false when Windows refused the foreground; the flyout is then hidden so it cannot linger unfocused.
+                bool PresentFlyout()
                 {
                     if (flyout is null)
                     {
@@ -181,22 +184,36 @@ internal static class Program
                     }
                     popupInteraction.Reset();
                     PlaceFlyout();
-                    if (smoke) flyout.NativeWindow.AppWindow.Show(false);
+                    bool activated;
+                    if (smoke)
+                    {
+                        flyout.NativeWindow.AppWindow.Show(false);
+                        activated = !Volatile.Read(ref s_smokeRefusesFocus);
+                    }
                     else
                     {
                         flyout.Show();
                         flyout.Activate();
                         nint handle = WinRT.Interop.WindowNative.GetWindowHandle(flyout.NativeWindow);
-                        bool activated = Tray.GetForegroundWindow() == handle ||
+                        activated = Tray.GetForegroundWindow() == handle ||
                             Tray.SetForegroundWindow(handle) != 0 || Tray.GetForegroundWindow() == handle;
                         log.LogInformation("Tray popup shown; foreground={Foreground}", activated);
-                        if (!activated)
-                        {
-                            HideFlyout("foreground activation denied");
-                            session.Report("Windows prevented the light controls from taking focus. Select the tray icon again.");
-                        }
                     }
-                    return flyout;
+                    // Not reported as an error: by the time anyone could read it, it would be stale.
+                    if (!activated) HideFlyout("foreground activation denied");
+                    return activated;
+                }
+                ReactorWindow ShowFlyout() { PresentFlyout(); return flyout!; }
+                // Start-up and relaunch requests. If the light controls cannot take focus, settings opens instead:
+                // Windows still shows a normal window without focus (flashing its taskbar button), so the launch is never invisible.
+                bool ShowForLaunch()
+                {
+                    if (PresentFlyout()) return true;
+                    ShowSettings();
+                    nint handle = WinRT.Interop.WindowNative.GetWindowHandle(window!.NativeWindow);
+                    log.LogInformation("Light controls could not take focus; opened settings instead; visible={Visible}, foreground={Foreground}",
+                        Tray.IsWindowVisible(handle) != 0, Tray.GetForegroundWindow() == handle);
+                    return false;
                 }
                 void TrayClicked(bool mouseSelection)
                 {
@@ -217,7 +234,7 @@ internal static class Program
                     // Return to the settings window if it is open; otherwise do what a first launch does.
                     bool showSettings = request == LaunchRequest.Settings || (settings != 0 && Tray.IsWindowVisible(settings) != 0);
                     if (showSettings) { HideFlyout("settings opened"); ShowSettings(); }
-                    else ShowFlyout();
+                    else showSettings = !ShowForLaunch();
                     nint shown = WinRT.Interop.WindowNative.GetWindowHandle((showSettings ? window! : flyout!).NativeWindow);
                     log.LogInformation("Another launch redirected here; request={Request}, window={Window}, visible={Visible}, foreground={Foreground}",
                         request, showSettings ? "settings" : "light controls", Tray.IsWindowVisible(shown) != 0, Tray.GetForegroundWindow() == shown);
@@ -258,7 +275,7 @@ internal static class Program
                 session.SetLoggingFailure(Volatile.Read(ref loggingFailure));
                 session.Start();
                 if (smoke || args.Contains("--settings")) ShowSettings();
-                else if (!args.Contains("--startup")) ShowFlyout();
+                else if (!args.Contains("--startup")) ShowForLaunch();
                 launches = SingleInstance.Listen(directory, request =>
                 {
                     if (Volatile.Read(ref exiting)) return false;
@@ -464,11 +481,11 @@ internal static class Program
             });
             await CheckAppearanceAndLayoutAsync(window, popup!, session, directory);
             await CheckTriggerModesAndAboutAsync(window, session, directory);
-            await CheckRelaunchAsync(window, popup!, directory);
+            await CheckRelaunchAsync(window, popup!, session, directory);
             await OnUI(() =>
             {
                 File.WriteAllText(Path.Combine(directory, "smoke-result.txt"),
-                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, any-app and specific-app triggers, About version, second-launch redirect, camera automation and safe setup defaults" +
+                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, any-app and specific-app triggers, About version, second-launch redirect with refused-focus fallback, camera automation and safe setup defaults" +
                     (PackageContext.IsPackaged ? ", package-local data, disabled startup task and package enumeration." : "."));
                 finish(0);
             });
@@ -804,7 +821,7 @@ internal static class Program
         await OnUI(() => session.DemoCapture(false, appKey: "demo:studio"));
     }
     // Launches this executable again on the same data directory, as the Start menu or a shortcut would.
-    private static async Task CheckRelaunchAsync(ReactorWindow window, ReactorWindow popup, string directory)
+    private static async Task CheckRelaunchAsync(ReactorWindow window, ReactorWindow popup, AppSession session, string directory)
     {
         nint settings = 0, flyout = 0;
         await OnUI(() =>
@@ -849,6 +866,18 @@ internal static class Program
         await LaunchAgain("--settings", handled: true, settingsShown: true, flyoutShown: false);
         // With settings open, launching again returns to settings rather than opening the light controls.
         await LaunchAgain(null, handled: true, settingsShown: true, flyoutShown: false);
+        // When Windows refuses the light controls the foreground, the launch opens settings instead of showing nothing,
+        // and the refusal is not left behind as an error for the next time the flyout or settings opens.
+        string? error = null;
+        await OnUI(() => { window.Hide(); error = session.Error; });
+        Volatile.Write(ref s_smokeRefusesFocus, true);
+        try { await LaunchAgain(null, handled: true, settingsShown: true, flyoutShown: false); }
+        finally { Volatile.Write(ref s_smokeRefusesFocus, false); }
+        await OnUI(() =>
+        {
+            if (session.Error != error)
+                throw new InvalidOperationException("A launch refused the foreground must not report an error: " + session.Error);
+        });
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
