@@ -61,7 +61,7 @@ internal static class Program
             log = logging.CreateLogger("CameraLightTray.Lifecycle");
             AppSession.DispatchLog = log;
             log.LogInformation("Application starting; version={Version}, runtime={Runtime}, packaged={Packaged}, isolated={Isolated}, demo={Demo}",
-                System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion,
+                AppInfo.Current.InformationalVersion,
                 System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, PackageContext.IsPackaged, isolated, demo);
             session = new(new(directory), isolated, demo, logging);
             ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
@@ -407,10 +407,11 @@ internal static class Program
                 window.Update(window.Spec with { Height = 780 });
             });
             await CheckAppearanceAndLayoutAsync(window, popup!, session, directory);
+            await CheckTriggerModesAndAboutAsync(window, session, directory);
             await OnUI(() =>
             {
                 File.WriteAllText(Path.Combine(directory, "smoke-result.txt"),
-                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, camera automation and safe setup defaults" +
+                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, any-app and specific-app triggers, About version, camera automation and safe setup defaults" +
                     (PackageContext.IsPackaged ? ", package-local data, disabled startup task and package enumeration." : "."));
                 finish(0);
             });
@@ -698,6 +699,52 @@ internal static class Program
             if (!hovering) throw new InvalidOperationException("Background updates reset the native navigation hover state.");
         });
         await OnUIAsync(() => CaptureAsync(window, Path.Combine(directory, "studio-settings.png")));
+    }
+    private static async Task CheckTriggerModesAndAboutAsync(ReactorWindow window, AppSession session, string directory)
+    {
+        await OnUI(() =>
+        {
+            var root = window.NativeWindow.Content;
+            if (session.Preferences.TriggerOnAnyApp || Find(root, "TriggerApps") is not RadioButtons { SelectedIndex: 1 } ||
+                Find(root, "AppSearch") is null)
+                throw new InvalidOperationException("The Apps page must show Only specific apps with its app picker when apps are chosen.");
+        });
+        await OnUIAsync(() => CaptureAsync(window, Path.Combine(directory, "settings-apps-specific.png")));
+        await OnUI(() => ((RadioButtons)Find(window.NativeWindow.Content, "TriggerApps")!).SelectedIndex = 0);
+        await Task.Delay(300);
+        await OnUI(() =>
+        {
+            var root = window.NativeWindow.Content;
+            if (!session.Preferences.TriggerOnAnyApp || Find(root, "TriggerApps") is not RadioButtons { SelectedIndex: 0 } ||
+                Find(root, "AppSearch") is not null)
+                throw new InvalidOperationException("Choosing Any app must be saved and replace the app picker.");
+        });
+        await OnUIAsync(() => CaptureAsync(window, Path.Combine(directory, "settings-apps-any.png")));
+        // Example Studio was never selected; Any app must still switch the lights on for it.
+        await OnUI(() => session.DemoCapture(true, appKey: "demo:studio"));
+        await Task.Delay(1500);
+        await OnUI(() =>
+        {
+            if (session.ActivityTitle != "Camera in use" || session.ActivityContext != "Example Studio" ||
+                !session.AutomationDetail.Contains("lights on", StringComparison.Ordinal))
+                throw new InvalidOperationException($"Any app must switch lights on for an app that was never selected: {session.ActivityTitle}; {session.ActivityContext}; {session.AutomationDetail}.");
+        });
+        foreach (string page in new[] { "Rules", "Cameras" })
+        {
+            await OnUI(() => Invoke(window, "Open" + page));
+            await Task.Delay(250);
+            await OnUIAsync(() => CaptureAsync(window, Path.Combine(directory, $"settings-{(page == "Rules" ? "automation" : "cameras")}-any.png")));
+        }
+        await OnUI(() => Invoke(window, "OpenAbout"));
+        await Task.Delay(250);
+        await OnUI(() =>
+        {
+            if (Find(window.NativeWindow.Content, "AppVersion") is not TextBlock version ||
+                !version.Text.EndsWith(AppInfo.Current.Version, StringComparison.Ordinal))
+                throw new InvalidOperationException("The About page must show the running app version.");
+        });
+        await OnUIAsync(() => CaptureAsync(window, Path.Combine(directory, "settings-about.png")));
+        await OnUI(() => session.DemoCapture(false, appKey: "demo:studio"));
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

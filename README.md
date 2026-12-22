@@ -1,15 +1,17 @@
 # Camera Light Tray
 
-A Windows tray app: turn selected Elgato lights on when **any selected app uses
-its camera**, then restore the states this app changed. Written in C#
+A Windows tray app: turn selected Elgato lights on when **any app uses a
+camera** (or only the apps you choose), then restore the states this app
+changed. Written in C#
 targeting **.NET 11**, with **Microsoft UI Reactor / WinUI 3**, published as a
 signed **Windows x64 and ARM64 Native AOT** MSIX bundle. The Windows App SDK is a
 **shared framework dependency** (the Windows App Runtime), not bundled with the
 app. No .NET runtime installation is needed.
 
 This is not yet a production camera-activity detector. Read the limitations
-below before using it unattended. Automation, login startup, new app selections
-and newly discovered lights are all opt-in. Background monitoring uses camera
+below before using it unattended. Automation, login startup and newly discovered
+lights are all opt-in; automation changes no light until you turn it on.
+Background monitoring uses camera
 activity metadata only and needs **no elevation or installed helper**.
 An explicit local camera preview is available for verification; it never
 records images, audio or video. The app sends no telemetry.
@@ -76,13 +78,15 @@ migrated into the packaged app.
 
 ## What works in the spike
 
-- Normal-user tray UI with friendly app names, per-app selections and camera
+- Normal-user tray UI with friendly app names, an **Any app** default or per-app
+  selections, and camera
   status; saved choices survive process restarts. Packaged apps use package
   family plus executable identity, desktop apps use full executable paths.
 - Windows Media Foundation **Sensor Activity Monitor** reports identify
   streaming processes and their actual camera devices, including an already
   active Windows Camera session. Select all cameras or a subset. Activity
-  aggregates across selected apps and cameras; activation debounce defaults
+  aggregates across the apps that can trigger (any app by default) and the
+  selected cameras; activation debounce defaults
   to 500ms and leave grace to 2500ms.
 - Sensor subscriptions, process identities and camera inventory have independent
   workers. A process-owner query failure makes attribution unknown and retries
@@ -108,11 +112,19 @@ migrated into the packaged app.
   the flyout and settings. System is the default for new and existing
   preferences and follows Windows app-color changes without restarting.
   The popup sizes to its content instead of leaving a fixed empty band.
-- Separate Automation, Apps, Cameras, Lights, General and Diagnostics settings. App suggestions
+- Separate Automation, Apps, Cameras, Lights, General, Diagnostics and About
+  settings. **Apps** defaults to **Any app**: there is nothing to select, and
+  any app using a monitored camera triggers your lights. **Only specific apps**
+  limits triggers to the apps you pick. Its suggestions
   prioritize saved selections, active clients, installed packages declaring
   webcam capability, and known communications apps such as Teams and Signal.
   Search or show all running processes for other apps. Suggestions are not
-  proof of permission, and never enable an app automatically.
+  proof of permission, and never select an app automatically. Switching modes
+  keeps your saved selection. A configuration saved before Any app existed
+  keeps filtering to the apps it had selected.
+- **About** shows the app version, source commit, package identity (when
+  installed), runtime and links to GitHub Releases and issues. The app does not
+  update itself; download newer versions from GitHub Releases.
 - Settings use fixed-width content constraints and centered row controls.
   Everyday controls are visible sections, not expanding regions; technical
   monitor, connection and identity details live in Diagnostics.
@@ -142,8 +154,8 @@ migrated into the packaged app.
   writes remain serialized and journaled before physical changes.
 - Previous-state restoration, persistent crash-recovery intent, external-change
   ownership relinquishment, pause, manual-on and manual-off/release.
-  Disabling automation or removing every app selection releases owned changes
-  even while the sensor is unavailable.
+  Disabling automation, or choosing Only specific apps with none selected,
+  releases owned changes even while the sensor is unavailable.
 - Manual power/brightness/temperature edits serialize with automation and
   preserve fields you did not change. The light enters a per-light manual
   override, so automatic activation will not fight your edit. **Resume auto**
@@ -161,20 +173,24 @@ migrated into the packaged app.
 
 After [installing](#install) and starting the app:
 
-1. In **Apps**, select apps such as Windows Camera, Teams or Signal.
+1. In **Apps**, leave **Any app** selected (the default), or choose **Only
+   specific apps** and select apps such as Windows Camera, Teams or Signal.
    In **Cameras**, choose All cameras or select specific trigger cameras.
-   The built-in preview is always included; other apps must be selected.
-   No selection does **not** enable every app.
+   The built-in preview always triggers. With Only specific apps, other apps
+   must be selected, and no selection does **not** enable every app.
+   Any app also covers apps that open a camera briefly in the background; the
+   activation debounce ignores blips shorter than 500ms, and Only specific apps
+   avoids the rest.
    In **Lights**, choose your physical LAN interface, discover lights, test
    connections (read only), and select the lights to automate.
-2. In **Automation** (or the tray flyout), explicitly enable automation. Open a selected
-   app's camera: the selected lights should turn on after debounce and restore
-   their previous state after capture stops plus leave grace.
+2. In **Automation** (or the tray flyout), explicitly enable automation. Open a
+   camera in a trigger app: the selected lights should turn on after debounce
+   and restore their previous state after capture stops plus leave grace.
 
 For a visible verification, use **Cameras / Local camera preview**, choose the same camera,
 and press **Start preview**. The built-in preview automatically triggers selected
 lights when automation is enabled and the preview camera is monitored; there is
-no need to select `CameraLightTray.exe` under Apps. This uses actual sensor reports
+no need to select `CameraLightTray.exe` under Apps, even with Only specific apps. This uses actual sensor reports
 for the currently running process, independent of its executable path. Moving
 the app or running it from source does not require reselecting its preview.
 Other desktop app identities still include their full executable path.
@@ -411,8 +427,9 @@ Safeguards:
   the source; an unresolved streaming client relevant to this session does.
 - The app holds its last automation demand on unhealthy/missing sensor data.
 - A fresh healthy snapshot with no matching running process can establish
-  absence. Any selected active app requests light-on; any selected unknown app
-  blocks automatic release. Changing selections is a normal-user preference.
+  absence. Any active trigger app (every app in Any app mode, otherwise any
+  selected app) requests light-on; any trigger app in an unknown state blocks
+  automatic release. Changing the mode or selection is a normal-user preference.
 - Pause, disabling automation, explicit manual-off/release, and exit are user
   overrides that attempt to restore **only owned** previous states even when
   sensor state is unknown.

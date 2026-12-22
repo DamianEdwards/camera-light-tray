@@ -18,6 +18,12 @@ if (args is ["--preview-trigger-check"])
     return;
 }
 
+if (args is ["--app-trigger-check"])
+{
+    Console.WriteLine($"{AppTriggerChecks.Run()} app-trigger tests passed.");
+    return;
+}
+
 if (args is ["--sensor-continuity-check"])
 {
     Console.WriteLine($"{SensorContinuityChecks.Run()} continuity tests passed.");
@@ -250,7 +256,7 @@ Test("app suggestions recognize communications and packaged camera identities, n
     Equal(true, AppPriority.IsCameraOrCommunicationApp(@"C:\Example\ms-teams.exe"));
     Equal(false, AppPriority.IsCameraOrCommunicationApp(@"C:\Example\steam.exe"));
 });
-Settings Preferences() => new() { AutomationEnabled = true, ActivationMilliseconds = 500, LeaveMilliseconds = 2500,
+Settings Preferences() => new() { AutomationEnabled = true, ActivationMilliseconds = 500, LeaveMilliseconds = 2500, TriggerOnAnyApp = false,
     Apps = [new("a", "App A", true), new("b", "App B", true)] };
 MonitorSnapshot Snapshot(DateTimeOffset time, CameraStatus a, CameraStatus b = CameraStatus.Inactive, bool healthy = true, long epoch = 1) =>
     new(1, 1, epoch, time, healthy, "Synthetic", [new("a", "App A", a), new("b", "App B", b)]);
@@ -737,6 +743,7 @@ passed += await StudioChecks.RunAsync();
 passed += await LoggingChecks.RunAsync();
 passed += SensorContinuityChecks.Run();
 passed += PreviewTriggerChecks.Run();
+passed += AppTriggerChecks.Run();
 passed += TrayFlyoutChecks.Run();
 Console.WriteLine($"{passed} tests passed.");
 

@@ -25,7 +25,7 @@ public sealed class AutomationDecision
             _activeSince = _inactiveSince = null;
             return Desired = mode == ManualMode.ForceOn;
         }
-        if (!settings.Apps.Any(a => a.Enabled))
+        if (!settings.HasTriggerApps)
         {
             _activeSince = _inactiveSince = null;
             return Desired = false;
@@ -41,9 +41,7 @@ public sealed class AutomationDecision
             _epoch = snapshot.Epoch;
             _activeSince = _inactiveSince = null;
         }
-        var selected = settings.Apps.Where(a => a.Enabled).ToArray();
-        var states = selected.Select(a => snapshot.Apps.FirstOrDefault(p =>
-            p.Key.Equals(a.Key, StringComparison.OrdinalIgnoreCase))?.Status ?? CameraStatus.Inactive).ToArray();
+        var states = snapshot.Apps.Where(a => settings.IsTriggerApp(a.Key)).Select(a => a.Status).ToArray();
         bool active = states.Any(s => s == CameraStatus.Active);
         bool unknown = states.Any(s => s == CameraStatus.Unknown);
         if (active)

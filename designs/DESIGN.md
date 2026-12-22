@@ -318,8 +318,10 @@ Manual for the session, with explicit “Resume auto”. Production semantics re
 unapproved and need physical-control acceptance; the mockup is not the native
 ownership/restoration implementation.
 
-Trigger eligibility remains opt-in: the active app and its camera must match
-the selected triggers. **No selected apps means no automatic activation.**
+Trigger eligibility in this prototype is opt-in: the active app and its camera
+must match the selected triggers. **No selected apps means no automatic
+activation.** The native app later added an explicit Any app default; see the
+root `DESIGN.md`.
 Unknown camera activity is shown honestly and holds owned light states rather
 than being relabeled idle. Auto configuration and camera uncertainty stay
 separate from actual light power.

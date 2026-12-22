@@ -31,10 +31,11 @@ avoid browsers blocking external SVG symbol references on local-file URLs.
 
 ## Behavior shown, versus behavior shipped
 
-No selected apps means **no automatic activation**, not every app. Both the
-active app and its camera must match the selected triggers. This is preserved,
-not a proposed expansion to every app. An explicit Any app mode remains an
-open product decision and is not included.
+In the prototype, no selected apps means **no automatic activation**, not every
+app, and both the active app and its camera must match the selected triggers.
+The native app has since added an explicit **Any app** mode as its default,
+plus an About page; the prototype simulates neither. In the native app's Only
+specific apps mode, an empty selection still never means every app.
 
 Direct power, brightness and temperature controls are proposed functionality.
 In the example they make that light manual for the camera session, with an

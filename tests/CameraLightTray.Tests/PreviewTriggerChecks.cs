@@ -16,7 +16,7 @@ internal static class PreviewTriggerChecks
         { if (!condition) throw new InvalidOperationException(message); }
         void Test(string name, Action test) { test(); Console.WriteLine("PASS " + name); passed++; }
         ProcessIdentity Identity(int pid, string path) => new(pid, now.AddMinutes(-1).ToFileTime(), 1, "fixture", path, "CameraLightTray");
-        Settings Settings() => new() { AutomationEnabled = true, CameraIds = ["brio"] };
+        Settings Settings() => new() { AutomationEnabled = true, CameraIds = ["brio"], TriggerOnAnyApp = false };
         MonitorSnapshot Snapshot(SensorObservations source, ProcessIdentity[] processes, int ms) =>
             source.Snapshot(PreviewTrigger.Attribute(processes, 42), [], cameras, ["brio"], now.AddMilliseconds(ms));
         SensorActivity Report(bool streaming, int ms, int pid = 42, string camera = "brio") =>
