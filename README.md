@@ -213,6 +213,10 @@ build, use `CameraLightTray.exe --settings`.
 Unknown/unreachable power is never depicted as off, and stale readings disable
 physical controls. Newly discovered lights remain opted out until selected.
 Closing the settings window hides it; right-click the tray icon to pause/resume or exit.
+Only one copy runs at a time. Launching the app again (from Start, a shortcut,
+or the executable) brings the running copy forward instead: settings if they
+are open, otherwise the light controls. `--settings` opens settings in the
+running copy, and a sign-in launch never starts a second one.
 **Start at login** is off by default. In the installed app it is a Windows
 startup task, so it also appears under **Settings > Apps > Startup**. If you turn
 it off there, or policy disables it, the setting explains that and cannot

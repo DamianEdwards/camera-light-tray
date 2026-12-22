@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Windowing;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CameraLightTray.App.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,32 @@ namespace CameraLightTray.App;
 
 internal static class Program
 {
+    private static int s_relaunches;
+
+    // Returns the data-directory lock, or null once this launch has been handed to the instance that holds it.
+    private static FileStream? AcquireOrRedirect(string directory, string[] args, out int exitCode)
+    {
+        exitCode = 0;
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            if (SingleInstance.TryLock(directory) is { } held) return held;
+            // Sign-in startup has nothing to show when the app is already running.
+            if (args.Contains("--startup")) return null;
+            var request = args.Contains("--settings") ? LaunchRequest.Settings : LaunchRequest.Show;
+            if (SingleInstance.TrySend(directory, request, TimeSpan.FromSeconds(1))) return null;
+            // The owner may still be starting or may be exiting; keep trying until it answers or releases the lock.
+            if (waited.Elapsed > TimeSpan.FromSeconds(10))
+            {
+                Tray.MessageBox(0, "Camera Light Tray is already running but did not respond. Use its icon in the system tray, or try again shortly.",
+                    "Camera Light Tray", 0x30);
+                exitCode = 1;
+                return null;
+            }
+            Thread.Sleep(100);
+        }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -40,6 +67,7 @@ internal static class Program
         ReactorWindow? window = null;
         ReactorWindow? flyout = null;
         Tray? tray = null;
+        IDisposable? launches = null;
         AppSession? session = null;
         bool exiting = false;
         int exitCode = 0;
@@ -49,7 +77,8 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(directory);
-            using var instance = new FileStream(Path.Combine(directory, "instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            using var instance = AcquireOrRedirect(directory, args, out int redirectExitCode);
+            if (instance is null) return redirectExitCode;
             var provider = new FileLoggerProvider(Path.Combine(directory, "logs"), failure =>
             {
                 Interlocked.Exchange(ref loggingFailure, failure);
@@ -91,7 +120,13 @@ internal static class Program
                     }
                     ApplyCaption();
                     window.Show();
-                    if (!smoke) window.Activate();
+                    if (!smoke)
+                    {
+                        if (window.NativeWindow.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+                            presenter.Restore();
+                        window.Activate();
+                        Tray.SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window.NativeWindow));
+                    }
                 }
                 void PlaceFlyout()
                 {
@@ -175,10 +210,23 @@ internal static class Program
                     else HideFlyout("tray toggle");
                 }
                 session.OpenSettings = () => { HideFlyout("settings opened"); ShowSettings(); };
+                void Relaunched(LaunchRequest request)
+                {
+                    if (exiting) return;
+                    nint settings = window is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(window.NativeWindow);
+                    // Return to the settings window if it is open; otherwise do what a first launch does.
+                    bool showSettings = request == LaunchRequest.Settings || (settings != 0 && Tray.IsWindowVisible(settings) != 0);
+                    log.LogInformation("Another launch brought this instance forward; request={Request}, shown={Shown}",
+                        request, showSettings ? "settings" : "light controls");
+                    if (showSettings) { HideFlyout("settings opened"); ShowSettings(); }
+                    else ShowFlyout();
+                    Interlocked.Increment(ref s_relaunches);
+                }
                 async void Exit()
                 {
                     if (exiting) return;
                     exiting = true;
+                    launches?.Dispose(); launches = null;
                     try { await session.StopAsync(); }
                     catch (Exception ex)
                     {
@@ -210,6 +258,12 @@ internal static class Program
                 session.Start();
                 if (smoke || args.Contains("--settings")) ShowSettings();
                 else if (!args.Contains("--startup")) ShowFlyout();
+                launches = SingleInstance.Listen(directory, request =>
+                {
+                    if (Volatile.Read(ref exiting)) return false;
+                    AppSession.Post(() => Relaunched(request));
+                    return true;
+                }, log);
                 if (smoke) _ = SmokeAsync(window!, ShowFlyout, tray, session, directory, code => { exitCode = code; Exit(); });
             });
             return exitCode;
@@ -224,6 +278,7 @@ internal static class Program
         }
         finally
         {
+            launches?.Dispose();
             tray?.Dispose();
             log.LogInformation("Application stopped; exitCode={ExitCode}", exitCode);
             AppSession.DispatchLog = NullLogger.Instance;
@@ -408,10 +463,11 @@ internal static class Program
             });
             await CheckAppearanceAndLayoutAsync(window, popup!, session, directory);
             await CheckTriggerModesAndAboutAsync(window, session, directory);
+            await CheckRelaunchAsync(window, popup!, directory);
             await OnUI(() =>
             {
                 File.WriteAllText(Path.Combine(directory, "smoke-result.txt"),
-                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, any-app and specific-app triggers, About version, camera automation and safe setup defaults" +
+                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, any-app and specific-app triggers, About version, second-launch redirect, camera automation and safe setup defaults" +
                     (PackageContext.IsPackaged ? ", package-local data, disabled startup task and package enumeration." : "."));
                 finish(0);
             });
@@ -745,6 +801,53 @@ internal static class Program
         });
         await OnUIAsync(() => CaptureAsync(window, Path.Combine(directory, "settings-about.png")));
         await OnUI(() => session.DemoCapture(false, appKey: "demo:studio"));
+    }
+    // Launches this executable again on the same data directory, as the Start menu or a shortcut would.
+    private static async Task CheckRelaunchAsync(ReactorWindow window, ReactorWindow popup, string directory)
+    {
+        nint settings = 0, flyout = 0;
+        await OnUI(() =>
+        {
+            settings = WinRT.Interop.WindowNative.GetWindowHandle(window.NativeWindow);
+            flyout = WinRT.Interop.WindowNative.GetWindowHandle(popup.NativeWindow);
+            popup.Hide();
+            window.Hide();
+        });
+        async Task LaunchAgain(string? argument, bool handled, bool settingsShown, bool flyoutShown)
+        {
+            int before = Volatile.Read(ref s_relaunches);
+            var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+            foreach (string value in new[] { "--isolated", "--demo", "--data-dir", directory }) start.ArgumentList.Add(value);
+            if (argument is not null) start.ArgumentList.Add(argument);
+            string name = argument ?? "no arguments";
+            using var process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Could not launch a second instance.");
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+            {
+                try { await process.WaitForExitAsync(timeout.Token); }
+                catch (OperationCanceledException)
+                {
+                    process.Kill();
+                    throw new InvalidOperationException($"A second launch ({name}) started another instance or hung instead of exiting.");
+                }
+            }
+            if (process.ExitCode != 0) throw new InvalidOperationException($"A second launch ({name}) failed with exit code {process.ExitCode}.");
+            var wait = System.Diagnostics.Stopwatch.StartNew();
+            while (handled && Volatile.Read(ref s_relaunches) == before && wait.Elapsed < TimeSpan.FromSeconds(3)) await Task.Delay(50);
+            if (!handled) await Task.Delay(300);
+            await OnUI(() =>
+            {
+                if ((Volatile.Read(ref s_relaunches) != before) != handled ||
+                    (Tray.IsWindowVisible(settings) != 0) != settingsShown || (Tray.IsWindowVisible(flyout) != 0) != flyoutShown)
+                    throw new InvalidOperationException($"A second launch ({name}) must {(handled ? "" : "not ")}bring this instance forward: " +
+                        $"handled={Volatile.Read(ref s_relaunches) != before}; settings={Tray.IsWindowVisible(settings) != 0}; flyout={Tray.IsWindowVisible(flyout) != 0}.");
+            });
+        }
+        await LaunchAgain("--startup", handled: false, settingsShown: false, flyoutShown: false);
+        await LaunchAgain(null, handled: true, settingsShown: false, flyoutShown: true);
+        await OnUI(popup.Hide);
+        await LaunchAgain("--settings", handled: true, settingsShown: true, flyoutShown: false);
+        // With settings open, launching again returns to settings rather than opening the light controls.
+        await LaunchAgain(null, handled: true, settingsShown: true, flyoutShown: false);
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

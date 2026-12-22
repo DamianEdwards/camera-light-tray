@@ -24,6 +24,12 @@ if (args is ["--app-trigger-check"])
     return;
 }
 
+if (args is ["--single-instance-check"])
+{
+    Console.WriteLine($"{SingleInstanceChecks.Run()} single-instance tests passed.");
+    return;
+}
+
 if (args is ["--sensor-continuity-check"])
 {
     Console.WriteLine($"{SensorContinuityChecks.Run()} continuity tests passed.");
@@ -744,6 +750,7 @@ passed += await LoggingChecks.RunAsync();
 passed += SensorContinuityChecks.Run();
 passed += PreviewTriggerChecks.Run();
 passed += AppTriggerChecks.Run();
+passed += SingleInstanceChecks.Run();
 passed += TrayFlyoutChecks.Run();
 Console.WriteLine($"{passed} tests passed.");
 
