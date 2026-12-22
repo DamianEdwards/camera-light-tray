@@ -216,10 +216,11 @@ internal static class Program
                     nint settings = window is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(window.NativeWindow);
                     // Return to the settings window if it is open; otherwise do what a first launch does.
                     bool showSettings = request == LaunchRequest.Settings || (settings != 0 && Tray.IsWindowVisible(settings) != 0);
-                    log.LogInformation("Another launch brought this instance forward; request={Request}, shown={Shown}",
-                        request, showSettings ? "settings" : "light controls");
                     if (showSettings) { HideFlyout("settings opened"); ShowSettings(); }
                     else ShowFlyout();
+                    nint shown = WinRT.Interop.WindowNative.GetWindowHandle((showSettings ? window! : flyout!).NativeWindow);
+                    log.LogInformation("Another launch redirected here; request={Request}, window={Window}, visible={Visible}, foreground={Foreground}",
+                        request, showSettings ? "settings" : "light controls", Tray.IsWindowVisible(shown) != 0, Tray.GetForegroundWindow() == shown);
                     Interlocked.Increment(ref s_relaunches);
                 }
                 async void Exit()
