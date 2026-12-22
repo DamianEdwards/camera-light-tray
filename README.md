@@ -217,6 +217,10 @@ Only one copy runs at a time. Launching the app again (from Start, a shortcut,
 or the executable) brings the running copy forward instead: settings if they
 are open, otherwise the light controls. `--settings` opens settings in the
 running copy, and a sign-in launch never starts a second one.
+Windows can refuse to give a launch focus, for example when a background
+program starts the app. The light controls then can't stay open, so the
+launch opens settings instead (possibly behind your current window, with a
+flashing taskbar button) rather than showing nothing.
 **Start at login** is off by default. In the installed app it is a Windows
 startup task, so it also appears under **Settings > Apps > Startup**. If you turn
 it off there, or policy disables it, the setting explains that and cannot
@@ -256,7 +260,7 @@ Activity transitions include a reason such as `healthy-idle`, `sensor-unhealthy`
 ages, source epoch and the current monitoring operation. This distinguishes
 a four-second freshness timeout from a genuine sensor-health change.
 Tray logs also record icon selection, popup visibility/foreground state,
-focus-loss dismissal, and denied foreground activation.
+focus-loss dismissal, denied foreground activation and the settings fallback.
 
 Verification logs identify the primary and candidate generations, warm-up,
 atomic handover, retirement and failed replacements. An incomplete replacement
