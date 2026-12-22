@@ -13,6 +13,7 @@ try {
         if ($errors.Count) { throw "$($script.Name): $errors" }
     }
     & .\tools\test-run.ps1
+    & .\tools\test-release-tooling.ps1
     if ($NativeTests) {
         dotnet publish tests\CameraLightTray.Tests -c Release -r win-x64 -p:PublishAot=true -o artifacts\native-tests --nologo -v:q
         if ($LASTEXITCODE -ne 0) { throw 'Native test publish failed.' }

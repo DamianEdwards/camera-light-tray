@@ -1,81 +1,75 @@
 name: Verify
+
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
-  windows:
-    name: Windows x64 managed, Native AOT and package
+  verify:
+    name: Verification
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Build and test without hardware or service installation
+      - name: Build, test and verify tooling (managed and Native AOT, no hardware)
         shell: pwsh
         run: .\tools\verify.ps1 -NativeTests
-      - name: Publish Native AOT ZIP with shared Windows App SDK
+      - name: Build and validate the x64 and ARM64 Native AOT bundle
         shell: pwsh
         run: .\tools\package.ps1
-      - name: Check standalone helper entry point (no ETW or installation)
-        shell: pwsh
-        run: |
-          & .\artifacts\package-0.1.0\monitor\CameraLightTray.Monitor.exe --check
-          if ($LASTEXITCODE -ne 0) { throw 'Helper check failed.' }
-      - name: Register shared framework on disposable runner and smoke native UI
+      - name: Register the shared Windows App Runtime and smoke the native UI
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $runtime = .\tools\get-runtime.ps1
+          $runtime = .\tools\get-windows-app-runtime.ps1 -Architecture x64
           $installed = Get-AppxPackage -Name $runtime.Name | Where-Object {
-            $_.Architecture -eq 'X64' -and [version]$_.Version -ge [version]$runtime.Version
+            $_.Architecture -eq 'X64' -and [version]$_.Version -ge [version]$runtime.MinVersion
           }
           if (-not $installed) { Add-AppxPackage -Path $runtime.PackagePath }
-          .\tools\smoke.ps1 -Executable .\artifacts\package-0.1.0\CameraLightTray.exe
-      - name: Retain synthetic Studio UI snapshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: studio-native-ui
-          path: |
-            artifacts/smoke-*/studio-*.png
-            artifacts/smoke-*/settings-*.png
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Install LocalService helper and verify standard-user IPC on disposable runner
+          .\tools\smoke.ps1 -Executable .\artifacts\payload\win-x64\CameraLightTray.exe
+      - name: Launch the packaged x64 app under package identity
         shell: powershell
         timeout-minutes: 5
-        run: .\tools\test-installed-monitor.ps1
-      - name: Guarantee installed-helper integration cleanup
-        if: always()
-        shell: powershell
         run: |
-          if (Test-Path .\artifacts\package-0.1.0\setup-monitor.ps1) {
-            .\tools\test-installed-monitor.ps1 -CleanupOnly
-          }
-      - name: Retain installed-helper integration result
+          $ErrorActionPreference = 'Stop'
+          # Developer Mode is enabled only on this disposable hosted runner.
+          $unlock = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $unlock -Force | Out-Null
+          New-ItemProperty -Path $unlock -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
+          $makeappx = .\tools\get-windows-sdk-tool.ps1 -Name makeappx.exe
+          $layout = '.\artifacts\package-smoke-layout'
+          & $makeappx unpack /p .\artifacts\msix\packages\CameraLightTray-0.1.0-x64.msix /d $layout /o | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot extract the packaged smoke-test payload.' }
+          .\tools\smoke-test-package.ps1 -Layout $layout
+      - name: Retain synthetic UI snapshots and smoke diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installed-monitor-integration
-          path: artifacts/monitor-integration/result.txt
+          name: smoke-diagnostics
+          path: |
+            artifacts/smoke-*/
+            artifacts/package-smoke-*/
           if-no-files-found: warn
           retention-days: 7
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - name: Retain unsigned development bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-development-win-x64
-          path: |
-            artifacts/CameraLightTray-*.zip
-            artifacts/CameraLightTray-*-SHA256SUMS.txt
+          name: unsigned-development-msixbundle
+          path: artifacts/release/*.msixbundle
           if-no-files-found: error
           retention-days: 7
+          compression-level: 0

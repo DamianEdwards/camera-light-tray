@@ -38,11 +38,11 @@ internal static class SensorMonitorCheck
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             do
             {
-                var catalog = CameraLightTray.Monitor.ProcessCatalog.Enumerate(sid, session);
+                var catalog = ProcessCatalog.Enumerate(sid, session);
                 lock (gate)
                 {
                     var excluded = catalog.OtherOwners.Concat(state.StreamingProcesses.Where(pid =>
-                        CameraLightTray.Monitor.ProcessCatalog.IsOtherSession(pid, session))).ToArray();
+                        ProcessCatalog.IsOtherSession(pid, session))).ToArray();
                     var snapshot = state.Snapshot(catalog.Processes, excluded, cameras, [], DateTimeOffset.UtcNow);
                     bool current = snapshot.Healthy && state.Primary == primary &&
                         catalog.Processes.Any(p => p.Pid == process.Id && p.UserSid == sid);

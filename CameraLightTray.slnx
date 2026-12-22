@@ -1,7 +1,6 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/CameraLightTray.Core/CameraLightTray.Core.csproj" />
-    <Project Path="src/CameraLightTray.Monitor/CameraLightTray.Monitor.csproj" />
     <Project Path="src/CameraLightTray.App/CameraLightTray.App.csproj" />
   </Folder>
   <Folder Name="/tests/">

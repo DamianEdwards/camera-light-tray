@@ -206,10 +206,10 @@ internal sealed class DashboardPage : Component<DashboardPageProps>
         Row(VStack(4, Copy("Appearance").SemiBold(), Description("Use the same theme for light controls and settings.")),
             ComboBox(["System", "Light", "Dark"], (int)session.Preferences.Appearance,
                 index => session.SetAppearance((AppearanceMode)index)).Width(170).AutomationName("Appearance").AutomationId("Appearance")),
-        Row(VStack(4, Copy("Start at sign-in").SemiBold(), Description("Start quietly in the tray. No administrator prompt.")),
+        Row(VStack(4, Copy("Start at sign-in").SemiBold(), Description(session.Startup.Description)),
             ToggleSwitch(session.Preferences.StartAtLogin, session.SetStartup).MinWidth(0).HAlign(HorizontalAlignment.Right)
                 .HorizontalContentAlignment(HorizontalAlignment.Right).AutomationName("Start at sign-in").AutomationId("StartupEnabled")
-                .IsEnabled(!session.Isolated && !session.Demo)),
+                .IsEnabled(!session.Isolated && !session.Demo && session.Startup.CanChange)),
         Row(VStack(4, Copy("When the window closes").SemiBold(), Description("Stay in the tray. Camera preview stops.")), Copy("Keep running", 12)),
         Section("Privacy", Description("Background monitoring reads camera activity metadata. Explicit preview stays local and never records or uploads frames. The application sends no telemetry."))
     );
@@ -218,7 +218,7 @@ internal sealed class DashboardPage : Component<DashboardPageProps>
     {
         var settings = session.Preferences;
         return VStack(12,
-        Heading("Diagnostics", "Connection and identity details for troubleshooting. Normal monitoring needs no helper."),
+        Heading("Diagnostics", "Connection and identity details for troubleshooting."),
         Section("Camera monitor", VStack(8, Copy(session.SensorDetail, 12).AutomationId("SensorStatus"),
             Copy(session.AutomationDetail, 12),
             Description("Unknown camera state keeps owned lights unchanged."))),
@@ -227,11 +227,7 @@ internal sealed class DashboardPage : Component<DashboardPageProps>
             Button("Test connection", () => session.Run(() => session.TestLightAsync(light))).IsEnabled(!session.Busy && !light.Tls))
                 .WithKey(light.Id)).ToArray())),
         Section("Selected app identities", VStack(10,
-            settings.Apps.Where(app => app.Enabled).Select(app => VStack(4, Copy(app.Name).SemiBold(), Copy(app.Key, 11)).WithKey(app.Key)).ToArray())),
-        Section("Experimental tools", VStack(10,
-            Description("The legacy ETW helper is for diagnostics, not a prerequisite for normal monitoring."),
-            Button("Set up / repair helper (administrator)", () => session.Run(session.SetupAsync)).AutomationId("SetupMonitor")
-                .IsEnabled(!session.Busy && !session.Isolated && !session.Demo)))
+            settings.Apps.Where(app => app.Enabled).Select(app => VStack(4, Copy(app.Name).SemiBold(), Copy(app.Key, 11)).WithKey(app.Key)).ToArray()))
         );
     }
 }

@@ -74,6 +74,7 @@ internal sealed class AppSession
     internal string SensorDetail { get; private set; } = "Monitor not connected; state is unknown.";
     internal string AutomationDetail { get; private set; } = "Automation is off.";
     internal string Notice { get; private set; } = "";
+    internal StartupInfo Startup { get; private set; } = new(false, true, StartupRegistration.DefaultDescription);
     internal string DiscoveryDetail { get; private set; } = "";
     internal bool Busy { get; private set; }
     internal ManualMode Mode { get; private set; }
@@ -200,7 +201,7 @@ internal sealed class AppSession
                 new("demo:air", "Key Light Air", "192.0.2.11", 9123, "demo", true) { ProductName = "Elgato Key Light Air" }];
             Cameras = [new("demo:camera", "Example camera")];
             _catalog = [new("demo:meeting", "Example Meeting", CameraStatus.Unknown), new("demo:studio", "Example Studio", CameraStatus.Unknown)];
-            SensorDetail = "Synthetic demo. No ETW, setup, startup registration, discovery or physical light writes.";
+            SensorDetail = "Synthetic demo. No camera access, startup registration, discovery or physical light writes.";
         }
     }
     internal static void Post(Action action)
@@ -272,6 +273,7 @@ internal sealed class AppSession
     {
         _log.LogInformation("Session workers starting");
         UI.AppTheme.Start(Preferences.Appearance, RefreshShell);
+        if (!Demo && !Isolated && PackageContext.IsPackaged) _ = RefreshStartupAsync();
         if (!Demo)
         {
             using (var process = Process.GetCurrentProcess()) _sensorSession = process.SessionId;
@@ -396,7 +398,7 @@ internal sealed class AppSession
                     long epoch;
                     lock (_gate) { _catalogStarted = DateTimeOffset.UtcNow; epoch = _sensor.Epoch; }
                     var started = Stopwatch.StartNew();
-                    var catalog = CameraLightTray.Monitor.ProcessCatalog.Enumerate(sid, _sensorSession);
+                    var catalog = ProcessCatalog.Enumerate(sid, _sensorSession);
                     lock (_gate)
                     {
                         if (_sensor.Epoch != epoch) continue;
@@ -488,7 +490,7 @@ internal sealed class AppSession
             !_inventoryReady ? _inventoryError :
             now - _lastInventory >= TimeSpan.FromSeconds(15) ? "Camera inventory is stale; camera state is unknown." : null;
         var excluded = unavailable is not null ? [] : _sensorOtherOwners.Concat(_sensor.StreamingProcesses.Where(pid =>
-            CameraLightTray.Monitor.ProcessCatalog.IsOtherSession(pid, _sensorSession))).ToArray();
+            ProcessCatalog.IsOtherSession(pid, _sensorSession))).ToArray();
         _snapshot = _sensor.Snapshot(PreviewTrigger.Attribute(_sensorProcesses, Environment.ProcessId), excluded, _sensorCameras,
             _settings.CameraIds, now, unavailable);
         _lastCallback = _sensor.LastCallback;
@@ -923,20 +925,24 @@ internal sealed class AppSession
     internal void SetStartup(bool enabled)
     {
         if (Isolated || Demo) { Report("Login startup is disabled for isolated/demo runs."); return; }
-        try { Setup.Startup(enabled); Change(s => s.StartAtLogin = enabled); }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { Report(ex.Message); }
-    }
-    internal async Task SetupAsync()
-    {
-        if (Isolated || Demo) throw new InvalidOperationException("Setup is disabled for isolated/demo runs.");
-        _log.LogInformation("Explicit elevated helper setup requested");
-        await Setup.InstallAsync();
-        _log.LogInformation("Helper setup completed");
-        Post(() =>
+        Run(async () =>
         {
-            Notice = "Legacy helper setup completed. It is not the active Windows sensor source; setup success alone does not validate ETW or IPC health.";
-            Notify();
+            var info = await StartupRegistration.SetAsync(enabled);
+            Post(() => ApplyStartup(info));
+            if (info.Enabled != enabled) throw new InvalidOperationException(info.Description);
         });
+    }
+    private void ApplyStartup(StartupInfo info)
+    {
+        Startup = info;
+        if (Preferences.StartAtLogin != info.Enabled) Change(s => s.StartAtLogin = info.Enabled);
+        else Notify();
+    }
+    private async Task RefreshStartupAsync()
+    {
+        try { var info = await StartupRegistration.GetAsync(); Post(() => ApplyStartup(info)); }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
+        { _log.LogWarning(ex, "Windows startup registration state is unavailable"); }
     }
     internal void Resume()
     {

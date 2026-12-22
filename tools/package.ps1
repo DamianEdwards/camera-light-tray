@@ -1,39 +1,66 @@
 [CmdletBinding()]
-param([string] $Version = '0.1.0')
+param(
+    [string] $Version = '0.1.0',
+    [string] $IdentityName = 'CameraLightTray.Development',
+    [string] $Publisher = 'CN=CameraLightTray Development',
+    [string] $PublisherDisplayName = 'Camera Light Tray',
+    [ValidateSet('x64', 'arm64')][string[]] $Architecture = @('x64', 'arm64'),
+    [switch] $SkipPublish
+)
 $ErrorActionPreference = 'Stop'
-if ($Version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw 'Version must be numeric major.minor.patch.' }
-Push-Location (Split-Path $PSScriptRoot -Parent)
-try {
-    $output = Join-Path (Get-Location) "artifacts\package-$Version"
-    if (Test-Path -LiteralPath $output) { throw "Output already exists: $output. Use a fresh version or remove only that generated directory explicitly." }
-    dotnet publish src\CameraLightTray.App -c Release -r win-x64 "-p:Version=$Version" -o $output --nologo -v:q
-    if ($LASTEXITCODE -ne 0) { throw 'Native AOT UI publish failed.' }
-    dotnet publish src\CameraLightTray.Monitor -c Release -r win-x64 "-p:Version=$Version" -o "$output\monitor" --nologo -v:q
-    if ($LASTEXITCODE -ne 0) { throw 'Native AOT monitor publish failed.' }
-    Copy-Item tools\setup-monitor.ps1 $output
-    Copy-Item README.md $output
-    Copy-Item LICENSE $output
-    $bundled = @(Get-ChildItem $output -Recurse -File | Where-Object {
-        $_.Name -match '^(Microsoft\.UI\.Xaml\.dll|Microsoft\.WindowsAppRuntime\.dll|coreclr\.dll|hostfxr\.dll)$'
-    })
-    if ($bundled.Count) { throw "Shared-runtime package unexpectedly bundles runtime files: $($bundled.Name)" }
-    if (-not (Test-Path "$output\CameraLightTray.exe") -or
-        -not (Test-Path "$output\monitor\CameraLightTray.Monitor.exe")) { throw 'Native executable missing.' }
-    $symbols = Join-Path (Get-Location) "artifacts\symbols-$Version"
-    if (Test-Path -LiteralPath $symbols) { throw "Symbols output already exists: $symbols." }
-    New-Item -ItemType Directory -Path $symbols -Force | Out-Null
-    Get-ChildItem $output -Recurse -Filter '*.pdb' | ForEach-Object {
-        $relative = $_.FullName.Substring($output.Length).TrimStart('\')
-        $target = Join-Path $symbols $relative
-        New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
-        Move-Item -LiteralPath $_.FullName -Destination $target
-    }
-    $zip = "artifacts\CameraLightTray-$Version-win-x64.zip"
-    Compress-Archive -Path "$output\*" -DestinationPath $zip
-    Compress-Archive -Path "$symbols\*" -DestinationPath "artifacts\CameraLightTray-$Version-win-x64-symbols.zip"
-    Get-ChildItem artifacts -File -Filter "CameraLightTray-$Version-*.zip" | Sort-Object Name | ForEach-Object {
-        "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
-    } | Set-Content "artifacts\CameraLightTray-$Version-SHA256SUMS.txt" -Encoding ascii
-    Write-Output "Unsigned development spike: $zip. Requires shared Windows App Runtime 2.5+ (compatible 2.x)."
+Set-StrictMode -Version Latest
+$root = Split-Path $PSScriptRoot -Parent
+$release = & "$PSScriptRoot\get-release-version.ps1" -Version $Version
+if ($IdentityName -notmatch '\A[A-Za-z0-9.-]{3,50}\z' -or $IdentityName -match '^(Microsoft|Windows)\.') {
+    throw 'Supply a valid MSIX identity Name (3-50 letters, digits, periods or hyphens).'
 }
-finally { Pop-Location }
+if ([string]::IsNullOrWhiteSpace($Publisher) -or [string]::IsNullOrWhiteSpace($PublisherDisplayName)) {
+    throw 'Publisher and PublisherDisplayName are required.'
+}
+$makeappx = & "$PSScriptRoot\get-windows-sdk-tool.ps1" -Name makeappx.exe
+if (-not $SkipPublish) { & "$PSScriptRoot\publish.ps1" -Version $Version -Architecture $Architecture }
+$packageRoot = Join-Path $root 'artifacts\msix'
+$bundleRoot = Join-Path $root 'artifacts\release'
+foreach ($directory in @($packageRoot, $bundleRoot)) {
+    if (Test-Path -LiteralPath $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+}
+$packages = Join-Path $packageRoot 'packages'
+New-Item -ItemType Directory -Path $packages -Force | Out-Null
+foreach ($architectureName in $Architecture) {
+    $payload = Join-Path $root "artifacts\payload\win-$architectureName"
+    $exe = Join-Path $payload 'CameraLightTray.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { throw "Missing published payload: $exe" }
+    if ((Get-Item -LiteralPath $exe).VersionInfo.FileVersion -ne $release.PackageVersion) {
+        throw "Payload version does not match $($release.PackageVersion). Publish before packaging."
+    }
+    $layout = Join-Path $packageRoot $architectureName
+    New-Item -ItemType Directory -Path $layout -Force | Out-Null
+    Get-ChildItem -LiteralPath $payload | Copy-Item -Destination $layout -Recurse
+    Copy-Item -Path (Join-Path $root 'packaging\Assets\*') -Destination (Join-Path $layout 'Assets')
+    [xml]$manifest = Get-Content -LiteralPath (Join-Path $root 'packaging\AppxManifest.xml') -Raw
+    $manifest.Package.Identity.Name = $IdentityName
+    $manifest.Package.Identity.Publisher = $Publisher
+    $manifest.Package.Identity.Version = $release.PackageVersion
+    $manifest.Package.Identity.ProcessorArchitecture = $architectureName
+    $manifest.Package.Properties.PublisherDisplayName = $PublisherDisplayName
+    $runtime = & "$PSScriptRoot\get-windows-app-runtime.ps1" -Architecture $architectureName
+    $dependency = $manifest.CreateElement('PackageDependency', $manifest.DocumentElement.NamespaceURI)
+    $dependency.SetAttribute('Name', $runtime.Name)
+    $dependency.SetAttribute('Publisher', $runtime.Publisher)
+    $dependency.SetAttribute('MinVersion', $runtime.MinVersion)
+    [void]$manifest.Package.Dependencies.AppendChild($dependency)
+    $manifest.Save((Join-Path $layout 'AppxManifest.xml'))
+    & "$PSScriptRoot\new-package-resources.ps1" -Layout $layout
+    $package = Join-Path $packages "CameraLightTray-$Version-$architectureName.msix"
+    & $makeappx pack /d $layout /p $package /o | Select-Object -Last 5
+    if ($LASTEXITCODE -ne 0) { throw "MSIX validation/packaging failed for $architectureName." }
+}
+$bundle = Join-Path $bundleRoot "CameraLightTray-$Version.msixbundle"
+& $makeappx bundle /d $packages /p $bundle /bv $release.PackageVersion /o | Select-Object -Last 5
+if ($LASTEXITCODE -ne 0) { throw 'MSIX bundle creation failed.' }
+$symbolDirectories = @($Architecture | ForEach-Object { Join-Path $root "artifacts\symbols\win-$_" })
+Compress-Archive -Path $symbolDirectories -DestinationPath (Join-Path $bundleRoot "CameraLightTray-$Version-symbols.zip")
+& "$PSScriptRoot\test-package.ps1" -Bundle $bundle -Version $Version -IdentityName $IdentityName -Publisher $Publisher `
+    -PublisherDisplayName $PublisherDisplayName -Architecture $Architecture
+Write-Output "Unsigned bundle (sign before distribution): $bundle"

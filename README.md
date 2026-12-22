@@ -1,11 +1,11 @@
 # Camera Light Tray
 
-An initial Windows tray-app spike: turn selected Elgato lights on when **any
-selected app uses its camera**, then restore the states this app changed.
-Written in C# targeting **.NET 11**, with **Microsoft UI Reactor / WinUI 3**,
-published as **Windows x64 Native AOT**. The Windows App SDK is a **shared
-dependency**, not bundled with the app. No .NET runtime installation is needed
-for the published executables.
+A Windows tray app: turn selected Elgato lights on when **any selected app uses
+its camera**, then restore the states this app changed. Written in C#
+targeting **.NET 11**, with **Microsoft UI Reactor / WinUI 3**, published as a
+signed **Windows x64 and ARM64 Native AOT** MSIX bundle. The Windows App SDK is a
+**shared framework dependency** (the Windows App Runtime), not bundled with the
+app. No .NET runtime installation is needed.
 
 This is not yet a production camera-activity detector. Read the limitations
 below before using it unattended. Automation, login startup, new app selections
@@ -13,6 +13,66 @@ and newly discovered lights are all opt-in. Background monitoring uses camera
 activity metadata only and needs **no elevation or installed helper**.
 An explicit local camera preview is available for verification; it never
 records images, audio or video. The app sends no telemetry.
+
+## Install
+
+Releases are published as [GitHub Releases](https://github.com/DamianEdwards/camera-light-tray/releases)
+only; there is no Microsoft Store listing. Windows 11 (build 22621 or later),
+x64 or ARM64, is supported.
+
+1. Install the Microsoft-signed **Windows App Runtime 2.x**, version **2.5.1 or
+   later**, once. The framework identity is `Microsoft.WindowsAppRuntime.2`:
+
+   ```powershell
+   winget install Microsoft.WindowsAppRuntime.2
+   ```
+
+   Or see [Windows App SDK downloads](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads).
+   WinApp SDK 1.x is not sufficient. The runtime is not bundled with the app.
+2. Download `CameraLightTray-<version>.msixbundle` from the
+   [latest release](https://github.com/DamianEdwards/camera-light-tray/releases/latest)
+   and open it. Windows installs the right architecture. If step 1 was skipped,
+   installation fails because the framework dependency is missing. Preview
+   releases are marked as such and are never "latest".
+3. Start **Camera Light Tray** from the Start menu and run it as yourself,
+   **not as administrator**. The tray flyout shows the current camera and
+   automation state. Open the cog for full settings; detailed monitor health is
+   under Diagnostics.
+
+Every release asset is signed or attested by this repository's release
+workflow, and each release is immutable once published:
+
+| Asset | Purpose |
+|---|---|
+| `CameraLightTray-<version>.msixbundle` | Signed x64 + ARM64 app package |
+| `CameraLightTray-<version>-symbols.zip` | Native symbols (PDBs) for crash analysis; not needed to run |
+| `SHA256SUMS` | SHA-256 of the other assets |
+| `release.json` | Version, source commit, workflow run and signing identity |
+
+To verify a download, use the [GitHub CLI](https://cli.github.com/):
+
+```powershell
+gh release verify v<version> --repo DamianEdwards/camera-light-tray
+gh release verify-asset v<version> .\CameraLightTray-<version>.msixbundle --repo DamianEdwards/camera-light-tray
+gh attestation verify .\CameraLightTray-<version>.msixbundle --repo DamianEdwards/camera-light-tray
+```
+
+To update, open the newer `.msixbundle`; settings are kept. The app does not
+update itself. To uninstall, use **Settings > Apps > Installed apps**; this also
+removes the app's settings and logs. The Windows App Runtime can stay installed.
+
+Earlier spike builds were portable ZIPs that could register an optional
+LocalService helper. That helper no longer exists. If you installed it, remove
+the leftovers from an elevated PowerShell:
+
+```powershell
+sc.exe stop CameraLightTrayMonitor
+sc.exe delete CameraLightTrayMonitor
+Remove-Item "$env:ProgramFiles\CameraLightTray" -Recurse -Force
+```
+
+Settings from the portable build (`%LOCALAPPDATA%\CameraLightTray`) are not
+migrated into the packaged app.
 
 ## What works in the spike
 
@@ -55,7 +115,7 @@ records images, audio or video. The app sends no telemetry.
   proof of permission, and never enable an app automatically.
 - Settings use fixed-width content constraints and centered row controls.
   Everyday controls are visible sections, not expanding regions; technical
-  monitor, connection, identity and legacy-helper details live in Diagnostics.
+  monitor, connection and identity details live in Diagnostics.
   The navigation subtree is cached independently of background state updates,
   so monitoring/readback refreshes do not reset native hover states.
 - Explicit shared-read-only local preview, with camera selection and physical
@@ -96,35 +156,18 @@ records images, audio or video. The app sends no telemetry.
   message or popup layout changes. Keyboard adjustments retain focus; replacing
   an in-flight edit does not mark the light unreachable. Product-panel tint and
   intensity follow confirmed light readbacks, not pending slider requests.
-- An optional experimental fixed-function LocalService ETW helper and local
-  authenticated IPC remain available for diagnostics and installed-service CI.
-  **The UI uses normal-user sensor reports, not this legacy helper.**
 
-## Run a published build
+## First run
 
-Windows 11 x64 (build 22621+) is the supported spike target. ARM64 and x86
-builds are not provided yet. GitHub Actions retains an **unsigned development
-ZIP**, symbols ZIP and SHA-256 manifest. The manual release workflow creates a
-**draft prerelease**; it does not automatically publish unsigned software as
-a stable release.
+After [installing](#install) and starting the app:
 
-1. Install the Microsoft-signed **Windows App Runtime 2.x**, version **2.5.1 or
-   later**, x64. The framework identity is `Microsoft.WindowsAppRuntime.2`.
-   See [Windows App SDK downloads](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads).
-   WinApp SDK 1.x is not sufficient. This repository does not download or bundle
-   the runtime into the application ZIP.
-2. Extract the entire ZIP into a stable directory and run `CameraLightTray.exe`
-   as yourself, **not as administrator**. The tray flyout shows the current
-   camera/automation state. Open the cog for full settings; detailed monitor
-   health is under Diagnostics. Do not install/repair the
-   legacy helper to fix a sensor-report or light-networking problem.
-3. In **Apps**, select apps such as Windows Camera, Teams or Signal.
+1. In **Apps**, select apps such as Windows Camera, Teams or Signal.
    In **Cameras**, choose All cameras or select specific trigger cameras.
    The built-in preview is always included; other apps must be selected.
    No selection does **not** enable every app.
    In **Lights**, choose your physical LAN interface, discover lights, test
    connections (read only), and select the lights to automate.
-4. In **Automation** (or the tray flyout), explicitly enable automation. Open a selected
+2. In **Automation** (or the tray flyout), explicitly enable automation. Open a selected
    app's camera: the selected lights should turn on after debounce and restore
    their previous state after capture stops plus leave grace.
 
@@ -139,8 +182,8 @@ Camera access must be allowed in Windows privacy settings. A failed or
 unavailable camera reports an explicit preview error; it never starts recording.
 
 If monitoring or networking fails temporarily, leave the app running: the
-status explains the failure and recovery is automatic. No reinstall, helper
-repair or elevation is required. A missing/unreported camera remains unknown;
+status explains the failure and recovery is automatic. No reinstall
+or elevation is required. A missing/unreported camera remains unknown;
 select supported trigger cameras explicitly if another virtual or unavailable
 camera cannot provide an activity baseline. Manually entered IP addresses
 are fixed endpoints; use mDNS discovery for automatic DHCP endpoint updates.
@@ -149,22 +192,26 @@ Click the tray icon for quick light controls; the cog opens full settings.
 Clicking the icon again hides the active popup. Activating another window
 hides it automatically; a tray click that itself transfers focus does not
 immediately reopen the popup it just dismissed.
-To launch directly into settings when the app is not already running, use
-`CameraLightTray.exe --settings`.
+To launch directly into settings from a development or published payload
+build, use `CameraLightTray.exe --settings`.
 Unknown/unreachable power is never depicted as off, and stale readings disable
 physical controls. Newly discovered lights remain opted out until selected.
 Closing the settings window hides it; right-click the tray icon to pause/resume or exit.
-**Start at login** writes only the current user's Run registration. Normal
-login launches the UI hidden and never invokes setup or UAC. Leave the app in
-its stable location when enabling login startup. Disable that preference
-before moving/removing the UI.
+**Start at login** is off by default. In the installed app it is a Windows
+startup task, so it also appears under **Settings > Apps > Startup**. If you turn
+it off there, or policy disables it, the setting explains that and cannot
+override it. Unpackaged development builds
+use the current user's Run registration instead. Login launches the UI hidden
+and never invokes UAC.
 
 ### Local diagnostic logs
 
-The UI writes local `ILogger` diagnostic files under the existing storage folder:
-`%LOCALAPPDATA%\CameraLightTray\logs\camera-light-tray-yyyy-MM-dd-0001.log`.
+The UI writes local `ILogger` diagnostic files under its storage folder:
+`logs\camera-light-tray-yyyy-MM-dd-0001.log` inside the installed app's
+`%LOCALAPPDATA%\Packages\DamianEdwards.CameraLightTray_<hash>\LocalState\Data`
+(or `%LOCALAPPDATA%\CameraLightTray` for an unpackaged development build).
 With `--data-dir`, logs go under that directory's `logs` subfolder instead.
-There is no preference migration and no new folder under the user profile.
+Uninstalling the app removes its package folder, including the logs.
 
 Logs are UTF-8 text with UTC timestamps, severity, category, process/thread IDs,
 operation scopes, structured fields and exception details. Files roll at **UTC
@@ -208,70 +255,17 @@ Logs stay local and are **not uploaded**. Camera/device/interface identities are
 represented by stable short hashes; process IDs, friendly light names and
 exception messages may still contain private machine or network details.
 Review/redact logs before sharing, and do not attach them to a public issue
-without checking their contents. The optional legacy helper is not the active
-UI camera source and does not write into the user's log directory.
+without checking their contents.
 
-### Optional legacy ETW helper: setup, repair and removal
+### Why an MSIX with a shared runtime?
 
-**Skip this section for normal use.** The helper is not needed by, or connected
-to, the normal-user UI sensor source. Its setup action is deliberately isolated
-under **Diagnostics / Experimental tools** and is never invoked by launching the app.
-
-The ZIP contains `setup-monitor.ps1` and `monitor\CameraLightTray.Monitor.exe`.
-Setup copies **only that fixed helper executable** into
-`%ProgramFiles%\CameraLightTray\Monitor`, protects executable code against
-ordinary-user writes, and registers `CameraLightTrayMonitor` as an automatic
-**LocalService** Windows service. It never uses LocalSystem or adds the user
-to Performance Log Users. The UI is not elevated and never runs from the
-service. Setup does not enable physical light automation.
-
-For a normal UI update, exit the app and replace/extract its portable files;
-no service repair is necessary. To update the optional helper, use the new
-ZIP's explicit legacy setup/repair action to stop/replace/start it. There is
-no automatic updater.
-To remove the helper, explicitly run the following in an elevated PowerShell
-from the extracted ZIP:
-
-```powershell
-.\setup-monitor.ps1 -Remove
-```
-
-This removes the named service and its fixed executable, not your preferences.
-The directories can then be removed manually. Cancelled or failed setup is
-reported rather than silently treated as success. Provider-specific ETW
-permissions are checked by the actual `StartTrace`/`EnableTraceEx2` calls: if
-LocalService is denied, the helper reports an unhealthy snapshot. This spike
-does **not** broaden provider ACLs or silently fall back to an elevated UI.
-
-The installed-service integration check validates the helper's authenticated
-snapshots; a service setup success is not proof of ETW/IPC health. The legacy
-pipe client distinguishes a four-second heartbeat timeout from setup failure.
-Process-session queries use the direct Windows API rather than refreshing the
-entire system process table once per process.
-Executable version resources and shell thumbnails are resolved in an optional
-UI worker, never in the process-identity heartbeat.
-
-### Why a ZIP rather than MSIX for now?
-
-MSIX is not an MSI-style arbitrary custom-action installer. It **does** support
-declarative machine services through `desktop6:Service` under an application's
-`windows.service` extension, including `StartAccount="localService"`, with the
-restricted `packagedServices` capability. Installing an MSIX containing a
-service requires administrative privileges. Store eligibility/restricted
-capability approval, package signing, service upgrade/removal and distribution
-need separate treatment.
-
-For this spike the ZIP keeps normal UI development and launching non-elevated
-while making machine setup an explicit, inspectable action. It also avoids
-requiring a machine-wide installer for the normal-user sensor API. A future
-signed MSIX can declare the shared framework dependency and, if retained, the
-optional service; no arbitrary elevated custom action is needed or implied.
-No Store submission workflow is provided.
-
-References:
-[MSIX services](https://learn.microsoft.com/windows/msix/packaging-tool/convert-an-installer-with-services),
-[desktop6:Service](https://learn.microsoft.com/uwp/schemas/appxpackage/uapmanifestschema/element-desktop6-service),
-[StartTrace permissions](https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-starttracew).
+The MSIX gives a signed, per-user install with clean uninstall, a Windows
+startup task and a stable package identity, without an elevated installer. The
+Windows App Runtime is a separate Microsoft-serviced framework package that the
+bundle depends on (`PackageDependency` `Microsoft.WindowsAppRuntime.2`,
+minimum 2.5.1), which keeps the bundle small and lets Windows service the
+runtime. Native AOT removes the need for a .NET runtime. Releases are GitHub
+Releases only; no Store submission workflow is provided.
 
 ## Development and isolated worktrees
 
@@ -293,7 +287,7 @@ The script works in Windows PowerShell 5.1 and PowerShell 7, including when
 called from another directory. It checks Windows x64, the SDK selected by
 `global.json` when needed, and the shared Windows App Runtime registration.
 Publishing also checks Visual Studio C++ x64 tools and the Windows SDK. It
-does not install prerequisites, elevate, install the helper, or enable automation.
+does not install prerequisites, elevate or enable automation.
 Normal launches use your saved preferences. An existing app using the default
 storage folder is detected by its exclusive instance lock and is left running.
 
@@ -318,8 +312,20 @@ For isolated or synthetic runs and verification, use the underlying commands:
 dotnet run --project src\CameraLightTray.App -c Release -- --isolated --data-dir .\artifacts\dev-data
 dotnet run --project src\CameraLightTray.App -c Release -- --isolated --demo --data-dir .\artifacts\demo-data
 .\tools\package.ps1 -Version 0.1.13
-.\tools\smoke.ps1 -Executable .\artifacts\package-0.1.13\CameraLightTray.exe
+.\tools\smoke.ps1 -Executable .\artifacts\payload\win-x64\CameraLightTray.exe
 ```
+
+`tools\package.ps1` publishes x64 and ARM64 Native AOT payloads (ARM64 needs the
+Visual Studio ARM64 C++ build tools; use `-Architecture x64` to skip it), builds
+a per-architecture MSIX, bundles them into `artifacts\release\CameraLightTray-<version>.msixbundle`,
+writes `CameraLightTray-<version>-symbols.zip` beside it and validates the
+result with `tools\test-package.ps1`. Local bundles use the development identity
+`CameraLightTray.Development` and are **unsigned**, so they cannot be installed
+as-is; the release workflow supplies the real identity and signs. To exercise
+package identity locally, turn on Developer Mode, install the shared runtime
+(see [Install](#install)), unpack the x64 `.msix` with `makeappx unpack` and run
+`.\tools\smoke-test-package.ps1 -Layout <unpacked folder>`. Package icons are
+generated by `npm ci && npm run generate` in `tools`.
 
 On a Windows 11 desktop, the native test executable also supports a real,
 normal-user metadata-only recovery check:
@@ -333,7 +339,7 @@ It injects a transient process-owner lookup error after native monitor start,
 then requires automatic disposal/recreation and two fresh healthy sensor and
 own-process identity snapshots. It does not open a camera, change a light,
 install a helper, or request elevation. Windows Server is not a supported
-platform for the sensor API, so this check is separate from hosted service CI.
+platform for the sensor API, so this check is separate from hosted CI.
 
 The built-in preview is a runtime-only trigger: it does not add an executable
 path to saved app selections or enable automation. Main automation/pause settings,
@@ -341,10 +347,10 @@ trigger-camera filters, selected lights, debounce, leave grace, and conservative
 unknown-state handling still apply. Another app instance is not implicitly enabled
 merely because it uses the same name or executable path.
 
-`--isolated` requires a separate data directory, disables setup and login
+`--isolated` requires a separate data directory, disables login
 registration, and starts automation off even if that directory previously
 enabled it. It uses normal-user sensor metadata; use `--demo` for
-fully synthetic camera/light behavior with **no** camera access, ETW, service connection,
+fully synthetic camera/light behavior with **no** camera access,
 network discovery or physical light writes. Demo and smoke modes also require
 an explicit data directory. Use a different directory per worktree; a file
 lock prevents concurrent instances from sharing one directory.
@@ -354,15 +360,15 @@ real native controls against synthetic camera/lights, checks activation and
 restoration, exercises the Studio flyout, manual sliders/power and settings cog,
 exports synthetic client-area screenshots, and exits. Demo flyouts remain visible
 when deactivated to support background inspection; normal flyouts dismiss.
-It never installs the helper, changes startup or
-contacts hardware. `tools\get-runtime.ps1` only inspects the resolved runtime
+It never changes startup or contacts hardware. Under package identity it also
+checks package-local data, the disabled startup task and package enumeration.
+`tools\get-windows-app-runtime.ps1` only inspects the resolved runtime
 package; it does not install it. CI registers that Microsoft-signed shared
 framework **only on its disposable hosted runner** before the UI smoke.
 
 Build and publish sequentially (their intermediate directories are shared).
-Packaging refuses an existing version output directory rather than mixing old
-and new payloads. Remove only the named generated directory before rebuilding
-the same package version. Do not build from or modify a reference checkout.
+Packaging recreates `artifacts\payload`, `artifacts\symbols`, `artifacts\msix`
+and `artifacts\release` on every run. Do not build from or modify a reference checkout.
 
 Native light artwork is original SVG, not downloaded product photography.
 The classic Key Light uses a wide panel, ball mount and desk clamp; the original
@@ -392,49 +398,10 @@ HTTP. It does not certify every driver, virtual camera, direct-driver capture
 path or app combination. Only capture activity represented by Windows' sensor
 monitor is supported; test the actual combination before relying on automation.
 
-The **optional legacy helper**, not the active UI source, enables only provider
-`Microsoft-Windows-MediaFoundation-MFCaptureEngine`
-(`B8197C10-845F-40CA-82AB-9341E98CFC2B`), with an ETW event-ID filter for
-completed preview start/stop **207/209** and record-mode start/stop **211/213**.
-It decodes `CaptureEnginePointer` and `hrStatus` through TDH and accepts only
-zero-success HRESULTs. State is keyed by process ID **and creation time**,
-engine pointer and mode. An event called StartRecord indicates capture API
-usage, **not proof that video was saved**. Initialization completion is not
-camera stopping. FrameServer per-frame events are not enabled.
-
 The registry webcam ConsentStore is **not a live sensor** and is not read as
 one. Stale registry values never become an inactive state.
 
-Legacy ETW limitations:
-
-- Cameras already active when a legacy client connects may not be reconstructed from
-  these events. A process predating the observation epoch stays unknown even
-  after a matched pair; restart that app to establish a supported-path
-  baseline. A process created after the observation boundary has a known
-  baseline **only for this supported capture-engine source**. Each IPC
-  connection has its own tracker; reconnecting creates a new observation
-  boundary. Available bounded lifecycle history is replayed, but is not a
-  complete startup inventory. Restart monitored apps after reconnecting.
-- Unsupported camera APIs, proxy/broker attribution and inaccessible process
-  identities are not solved. Inaccessible identities make that client's
-  snapshot unhealthy and discard existing baselines rather than infer absence.
-  Unrelated inaccessible system/other-user processes do not poison this user's
-  catalog health. Successful capture events from unresolved process owners
-  in this client's session do block automated release until ownership is
-  resolved or the process exits; they are never silently discarded as inactive.
-  Protected capture processes may therefore prevent legacy ETW automation.
-  The helper must be evaluated under LocalService on each target Windows
-  build; running the UI smoke does not validate provider access.
-- Duplicate starts, unmatched stops, schema errors, event loss, helper
-  disconnection, stale heartbeats and resume are not translated into camera-off.
-  After event loss/resume, restart/repair the helper and restart monitored apps
-  to re-establish baselines. This conservative spike can leave lights on until
-  explicit pause/manual release or app/helper restart.
-- Process death is confirmed by refresh of the process catalog; PID reuse does
-  not inherit an older process's engines. Legacy tracking cannot replace a
-  complete sensor inventory.
-
-Shared safeguards:
+Safeguards:
 
 - The normal-user sensor begins unknown until a valid report arrives. Errors,
   unavailable selected cameras, unattributable streaming clients, PID/time
@@ -464,22 +431,17 @@ Shared safeguards:
 
 ## Security boundary and local data
 
-The helper has no light-networking code, preferences, generic command execution,
-client-selected provider GUIDs, or client-supplied paths. Its fixed local
-named pipe rejects network logons, identifies the client by Windows
-impersonation, and obtains the client's real session ID. Snapshots are filtered
-to that SID and interactive session. Process-owner SIDs come from Windows WTS
-enumeration; image paths and creation times are queried under the authenticated
-client's impersonation, not by opening user-process tokens as LocalService.
-No client supplies process paths or owner SIDs. Only a bounded queue of
-lifecycle metadata crosses from the ETW callback into per-client trackers;
-overflow becomes unknown state. The legacy pipe client verifies the LocalService
-owner before accepting data; ordinary users cannot assign that owner to a
-spoofed pipe. Same-user processes are the same trust boundary as this user's
-preferences; administrators can replace the installed helper.
+The app runs as the current user with no elevation, service or helper. The
+package declares `runFullTrust` (Windows App SDK desktop app), `webcam` (the
+explicit local preview) and the restricted `packageQuery` capability (listing
+installed packages that declare webcam access, to suggest apps). It declares no
+other capabilities. Same-user processes
+are the same trust boundary as this user's preferences.
 
-Per-user preferences and the light recovery journal live under
-`%LOCALAPPDATA%\CameraLightTray` (or `--data-dir`). Runtime app identities, light
+Per-user preferences, the light recovery journal and logs live in the package's
+local data folder, `%LOCALAPPDATA%\Packages\DamianEdwards.CameraLightTray_<hash>\LocalState\Data`,
+when installed from the MSIX, or `%LOCALAPPDATA%\CameraLightTray` for an
+unpackaged development build (or `--data-dir`). Runtime app identities, light
 addresses and preferences are local data: do not upload them, raw traces,
 camera usage history or hardware-specific diagnostics to the public repository.
 Tests use only synthetic identities and documentation-only IP ranges.
@@ -487,22 +449,22 @@ Tests use only synthetic identities and documentation-only IP ranges.
 ## Repository and automation
 
 `src\CameraLightTray.Core` contains testable sensor state, automation, storage,
-source-bound HTTP and mDNS. `src\CameraLightTray.Monitor` contains the Windows
-service, ETW and process/pipe boundary. `src\CameraLightTray.App` is the Reactor
-tray UI, normal-user orchestration and explicit setup entry point.
+source-bound HTTP and mDNS. `src\CameraLightTray.App` is the Reactor tray UI and
+normal-user orchestration. `packaging` holds the MSIX manifest and logo assets,
+and `tools` the build, package, verification and release scripts.
 
-PR/main verification builds the solution, runs the executable managed and
-Native AOT synthetic test harness, publishes both Native AOT executables,
-checks the uninstalled helper entry point and runs the isolated native UI
-smoke. The synthetic harness does not install a service or contact hardware.
-A separate integration check **only on disposable hosted Windows runners**
-uses the published setup script to install/start the LocalService helper,
-requires successful ETW startup and two fresh authenticated healthy snapshots
-containing a temporary standard user's executable identity, checks installed
-helper write protection, and removes the service/executable/account in
-guaranteed cleanup. It does not activate a camera, write to lights, change
-routes or widen provider ACLs. The draft-release workflow requires a successful
-Verify result for its exact main commit, rejects existing tags, and never
-clobbers published release assets. Production signing, target-machine
-compatibility and a monitored real-camera/light acceptance run are remaining
-release gates, not claims made by synthetic tests.
+Pull request and `main` verification (`.github\workflows\verify.yml`, one job
+named **Verification**) builds the solution, runs the managed and Native AOT
+synthetic test harness and release-tooling tests, publishes the x64 and ARM64
+Native AOT payloads, builds and validates the unsigned MSIX bundle, runs the
+isolated native UI smoke against the x64 payload and launches the packaged app
+under package identity. None of this contacts hardware, so camera and light
+behavior still needs a manual acceptance run. CodeQL runs on `main` and weekly,
+and Dependabot proposes NuGet, .NET SDK, GitHub Actions and npm updates.
+
+Releases are cut by the manually dispatched **Release** workflow and are
+documented in [docs/RELEASING.md](docs/RELEASING.md): the version is chosen
+from the highest published release, the job requires approval on the `release`
+environment, signs with Azure Artifact Signing over OIDC, attests every asset,
+stages a draft, re-verifies the downloaded assets and publishes an immutable
+release.

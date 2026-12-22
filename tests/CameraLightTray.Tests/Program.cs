@@ -1,8 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
-using System.IO.Pipes;
-using System.Security.AccessControl;
 using System.Security.Principal;
 using CameraLightTray.App.Platform;
 using CameraLightTray.Tests;
@@ -60,13 +58,6 @@ if (args is ["--sensor-observe"])
     monitor.Start();
     await Task.Delay(TimeSpan.FromSeconds(20));
     if (reports == 0 || failures != 0) Environment.ExitCode = 1;
-    return;
-}
-if (args is ["--monitor-integration", var resultPath])
-{
-    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-    try { await InstalledMonitorCheck.RunAsync(resultPath); }
-    catch (Exception ex) { File.WriteAllText(resultPath, "FAIL: " + ex.Message); Environment.ExitCode = 1; }
     return;
 }
 int passed = 0;
@@ -732,58 +723,15 @@ if (OperatingSystem.IsWindows())
     using var identity = WindowsIdentity.GetCurrent();
     using var ownProcess = System.Diagnostics.Process.GetCurrentProcess();
     var catalogClock = System.Diagnostics.Stopwatch.StartNew();
-    var ownCatalog = CameraLightTray.Monitor.ProcessCatalog.Enumerate(identity.User!.Value, ownProcess.SessionId);
+    var ownCatalog = ProcessCatalog.Enumerate(identity.User!.Value, ownProcess.SessionId);
     Equal(true, ownCatalog.Processes.Any(p => p.Pid == ownProcess.Id && p.UserSid == identity.User.Value));
     Equal(ownProcess.SessionId, ownCatalog.Processes.Single(p => p.Pid == ownProcess.Id).SessionId);
     if (catalogClock.Elapsed >= TimeSpan.FromSeconds(4))
         throw new InvalidOperationException($"Process catalog exceeded the 4-second heartbeat deadline: {catalogClock.ElapsedMilliseconds}ms.");
     passed++; Console.WriteLine($"PASS process catalog stays within heartbeat deadline ({catalogClock.ElapsedMilliseconds}ms)");
-    var otherCatalog = CameraLightTray.Monitor.ProcessCatalog.Enumerate("S-1-0-0", ownProcess.SessionId);
+    var otherCatalog = ProcessCatalog.Enumerate("S-1-0-0", ownProcess.SessionId);
     Equal(0, otherCatalog.Processes.Length);
     passed++; Console.WriteLine("PASS WTS process owner enumeration and SID/session-filtered executable identities");
-    var security = new PipeSecurity();
-    security.SetOwner(identity.User!);
-    security.SetAccessRuleProtection(true, false);
-    security.AddAccessRule(new(identity.User!, PipeAccessRights.ReadWrite, AccessControlType.Allow));
-    string pipeName = "CameraLightTray-test-" + Guid.NewGuid().ToString("N");
-    using var server = NamedPipeServerStreamAcl.Create(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-        PipeOptions.Asynchronous, 4096, 4096, security);
-    Task connection = server.WaitForConnectionAsync();
-    using var client = MonitorClient.Create(pipeName);
-    await client.ConnectAsync(2000);
-    await connection;
-    try { MonitorClient.VerifyServer(client); throw new Exception("Spoofed pipe must not be trusted."); }
-    catch (UnauthorizedAccessException) { }
-    await client.WriteAsync(new byte[] { 1 });
-    byte[] handshake = new byte[1];
-    Equal(1, await server.ReadAsync(handshake));
-    string? sid = null;
-    server.RunAsClient(() =>
-    {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        using var caller = WindowsIdentity.GetCurrent(); sid = caller.User?.Value;
-    });
-    Equal(identity.User!.Value, sid);
-    passed++; Console.WriteLine("PASS explicit read/write pipe rights, Windows client impersonation and spoofed-server rejection");
-    using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
-    try
-    {
-        await MonitorClient.ReadHeartbeatAsync(reader, CancellationToken.None);
-        throw new InvalidOperationException("Stalled helper must time out.");
-    }
-    catch (TimeoutException ex)
-    {
-        Equal(true, ex.Message.Contains("connected") && ex.Message.Contains("does not mean setup failed"));
-    }
-    using var cancelled = new CancellationTokenSource();
-    cancelled.Cancel();
-    try
-    {
-        await MonitorClient.ReadHeartbeatAsync(reader, cancelled.Token);
-        throw new InvalidOperationException("Shutdown must remain cancellation, not a helper timeout.");
-    }
-    catch (OperationCanceledException) { }
-    passed++; Console.WriteLine("PASS stalled helper reports heartbeat timeout separately from setup failure and shutdown");
 }
 passed += await StudioChecks.RunAsync();
 passed += await LoggingChecks.RunAsync();

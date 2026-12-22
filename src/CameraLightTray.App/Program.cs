@@ -35,7 +35,8 @@ internal static class Program
         }
         if ((isolated || demo) && string.IsNullOrWhiteSpace(explicitDirectory))
         { Tray.MessageBox(0, "Isolated/demo/smoke runs require --data-dir <separate-directory>.", "Camera Light Tray", 0x10); return 1; }
-        string directory = explicitDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CameraLightTray");
+        string directory = explicitDirectory ?? (PackageContext.IsPackaged ? PackageContext.DataDirectory :
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CameraLightTray"));
         ReactorWindow? window = null;
         ReactorWindow? flyout = null;
         Tray? tray = null;
@@ -59,9 +60,9 @@ internal static class Program
             logging.AddProvider(provider);
             log = logging.CreateLogger("CameraLightTray.Lifecycle");
             AppSession.DispatchLog = log;
-            log.LogInformation("Application starting; version={Version}, runtime={Runtime}, isolated={Isolated}, demo={Demo}",
+            log.LogInformation("Application starting; version={Version}, runtime={Runtime}, packaged={Packaged}, isolated={Isolated}, demo={Demo}",
                 System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion,
-                System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, isolated, demo);
+                System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, PackageContext.IsPackaged, isolated, demo);
             session = new(new(directory), isolated, demo, logging);
             ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
             ReactorApp.Run(context =>
@@ -235,6 +236,7 @@ internal static class Program
         try
         {
             await Task.Delay(1500);
+            if (PackageContext.IsPackaged) await PackagedChecksAsync();
             await OnUI(() =>
             {
                 var enable = Find(window.NativeWindow.Content, "AutomationEnabled") as ToggleSwitch
@@ -305,8 +307,6 @@ internal static class Program
             await Task.Delay(250);
             await OnUI(() =>
             {
-                if (Find(window.NativeWindow.Content, "SetupMonitor") is not Button { IsEnabled: false })
-                    throw new InvalidOperationException("Setup must be disabled in synthetic smoke.");
                 Tray.CloseForSmoke(WinRT.Interop.WindowNative.GetWindowHandle(window.NativeWindow));
             });
             await Task.Delay(150);
@@ -410,7 +410,8 @@ internal static class Program
             await OnUI(() =>
             {
                 File.WriteAllText(Path.Combine(directory, "smoke-result.txt"),
-                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, camera automation and safe setup defaults.");
+                    "PASS: Native Studio flyout and settings, stable popup hover, debounced background edits with retained slider focus and layout, cancellation-safe readback health, confirmed brightness/temperature artwork, unclipped controls, page-scroll reset, shared appearance, camera automation and safe setup defaults" +
+                    (PackageContext.IsPackaged ? ", package-local data, disabled startup task and package enumeration." : "."));
                 finish(0);
             });
         }
@@ -419,6 +420,17 @@ internal static class Program
             File.WriteAllText(Path.Combine(directory, "smoke-result.txt"), "FAIL: " + ex);
             await OnUI(() => finish(1));
         }
+    }
+    private static async Task PackagedChecksAsync()
+    {
+        // Package identity changes data location, login startup and package enumeration; prove each works as installed.
+        if (!PackageContext.DataDirectory.Contains(@"\LocalState\", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Packaged data must live in the package's LocalState.");
+        var startup = await StartupRegistration.GetAsync();
+        if (startup.Enabled || !startup.CanChange)
+            throw new InvalidOperationException("Packaged login startup must be registered and disabled by default.");
+        using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+        InstalledCameraApps.Read(user.User!.Value);
     }
     private static Task OnUI(Action action)
     {
