@@ -44,7 +44,7 @@ internal sealed class SensorObservations(ILogger log)
     internal bool Receive(long generation, SensorActivity[] reports, DateTimeOffset now)
     {
         if (!_sources.TryGetValue(generation, out var source)) return false;
-        source.State.Receive(reports);
+        source.State.Receive(reports, now);
         source.LastCallback = now;
         foreach (var report in reports) source.Updates[report.Id] = (report, now);
         return true;
@@ -134,7 +134,13 @@ internal sealed class SensorObservations(ILogger log)
         foreach (var pair in _sources[primary].Updates)
         {
             if (selected.Count > 0 && !selected.Contains(pair.Key, StringComparer.OrdinalIgnoreCase)) continue;
-            if (!replacement.Updates.TryGetValue(pair.Key, out var next)) continue;
+            if (!replacement.Updates.TryGetValue(pair.Key, out var next))
+            {
+                // A settled replacement treats an unreported camera as idle; it must not erase a stream the primary still attributes.
+                if (pair.Value.Report.Processes.Any(p => p.Streaming && processes.Any(identity => identity.Pid == p.Pid &&
+                    p.ReportTime >= identity.StartTime && p.ReportTime <= now.AddSeconds(1).ToFileTime()))) return false;
+                continue;
+            }
             foreach (var active in next.Report.Processes.Where(p => p.Streaming))
                 if (!pair.Value.Report.Processes.Any(p => p.Pid == active.Pid) &&
                     active.ReportTime < pair.Value.Received.ToFileTime()) return false;

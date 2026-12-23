@@ -6,25 +6,31 @@ public sealed record SensorActivity(string Id, string Name, SensorProcess[] Proc
 
 public sealed class SensorState
 {
+    // Windows lists every camera that has a client and omits the rest, but a subscription's first callback can be
+    // incomplete. A camera still unreported once callbacks have settled therefore has no client.
+    public static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
+
     private readonly Dictionary<string, SensorActivity> _reports = new(StringComparer.OrdinalIgnoreCase);
     private bool _ready;
+    private DateTimeOffset? _firstCallback;
     private string _error = "Waiting for Windows camera activity reports.";
     private long _epoch = 1, _sequence;
 
     public long Epoch => _epoch;
     public bool Ready => _ready;
 
-    public bool Receive(long epoch, SensorActivity[] reports)
+    public bool Receive(long epoch, SensorActivity[] reports, DateTimeOffset received)
     {
         if (epoch != _epoch) return false;
-        Receive(reports);
+        Receive(reports, received);
         return true;
     }
 
-    public void Receive(SensorActivity[] reports)
+    public void Receive(SensorActivity[] reports, DateTimeOffset received)
     {
-        if (reports.Length == 0) return;
+        // Empty or partial callbacks never clear a reported camera; they only show that Windows is reporting.
         foreach (var report in reports) _reports[report.Id] = report;
+        _firstCallback ??= received;
         _ready = true;
         _error = "";
     }
@@ -33,6 +39,7 @@ public sealed class SensorState
     {
         _epoch++;
         _ready = false;
+        _firstCallback = null;
         _reports.Clear();
         _error = error;
     }
@@ -44,7 +51,8 @@ public sealed class SensorState
         CameraDevice[] cameras, IReadOnlyCollection<string> selected, DateTimeOffset now)
     {
         bool missing = selected.Any(id => !cameras.Any(c => c.Id.Equals(id, StringComparison.OrdinalIgnoreCase)));
-        bool unreported = cameras.Any(c => (selected.Count == 0 || selected.Contains(c.Id, StringComparer.OrdinalIgnoreCase)) &&
+        bool settled = _firstCallback is { } first && now - first >= SettleTime;
+        bool unreported = !settled && cameras.Any(c => (selected.Count == 0 || selected.Contains(c.Id, StringComparer.OrdinalIgnoreCase)) &&
             !_reports.ContainsKey(c.Id));
         var reports = _reports.Values.Where(r => cameras.Any(c => c.Id.Equals(r.Id, StringComparison.OrdinalIgnoreCase)) &&
             (selected.Count == 0 || selected.Contains(r.Id, StringComparer.OrdinalIgnoreCase))).ToArray();

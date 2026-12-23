@@ -154,6 +154,16 @@ internal static class SensorContinuityChecks
             var snapshot = Snapshot(state, 301, []);
             Assert(!snapshot.Healthy && snapshot.Apps.Single().Status == CameraStatus.Active, "Incomplete second-camera baseline erased fresh positive evidence.");
         });
+        Check("a settled replacement verifies an unreported idle camera but cannot erase an attributed stream", () =>
+        {
+            var (state, primary) = Ready();
+            long candidate = state.Begin(start.AddSeconds(60));
+            state.Receive(primary, [Activity("one", true, 60)], start.AddSeconds(60));
+            state.Receive(candidate, [], start.AddSeconds(60));
+            Assert(Snapshot(state, 63).Apps.Single().Status == CameraStatus.Active && state.Primary == primary, "Settled replacement erased an attributed stream.");
+            state.Receive(primary, [Activity("one", false, 64)], start.AddSeconds(64));
+            Assert(Snapshot(state, 64).Healthy && state.Primary == candidate, "Settled replacement could not verify an unreported idle camera.");
+        });
         return passed;
     }
 }

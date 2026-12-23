@@ -173,38 +173,53 @@ Test("sensor startup is unknown, authoritative inventory includes already-active
     var sensor = new SensorState();
     Equal(false, SensorSnapshot(sensor).Healthy);
     Equal(CameraStatus.Unknown, SensorSnapshot(sensor).Apps.Single().Status);
-    sensor.Receive([Activity("camera:one", true)]);
+    sensor.Receive([Activity("camera:one", true)], now);
     Equal(true, SensorSnapshot(sensor).Healthy);
     Equal(CameraStatus.Active, SensorSnapshot(sensor).Apps.Single().Status);
-    sensor.Receive([]);
+    sensor.Receive([], now);
     Equal(CameraStatus.Active, SensorSnapshot(sensor).Apps.Single().Status);
-    sensor.Receive([Activity("camera:one", false)]);
+    sensor.Receive([Activity("camera:one", false)], now);
     Equal(CameraStatus.Inactive, SensorSnapshot(sensor).Apps.Single().Status);
 });
 Test("empty and partial sensor notifications never infer another camera stopped", () =>
 {
     var sensor = new SensorState();
-    sensor.Receive([]);
+    sensor.Receive([], now);
     Equal(false, SensorSnapshot(sensor).Healthy);
-    sensor.Receive([Activity("camera:one", true)]);
+    sensor.Receive([Activity("camera:one", true)], now);
     Equal(false, SensorSnapshot(sensor, []).Healthy);
     Equal(CameraStatus.Unknown, SensorSnapshot(sensor, ["camera:two"]).Apps.Single().Status);
-    sensor.Receive([Activity("camera:two", false)]);
+    sensor.Receive([Activity("camera:two", false)], now);
     Equal(true, SensorSnapshot(sensor, []).Healthy);
     Equal(CameraStatus.Active, SensorSnapshot(sensor, []).Apps.Single().Status);
-    sensor.Receive([]);
+    sensor.Receive([], now);
     Equal(CameraStatus.Active, SensorSnapshot(sensor, []).Apps.Single().Status);
-    sensor.Receive([new("camera:one", "Example Camera", [])]);
+    sensor.Receive([new("camera:one", "Example Camera", [])], now);
     Equal(CameraStatus.Inactive, SensorSnapshot(sensor, []).Apps.Single().Status);
+});
+Test("cameras Windows omits stay unknown until callbacks settle, then idle without clearing reported cameras", () =>
+{
+    var settled = now + SensorState.SettleTime;
+    var sensor = new SensorState();
+    MonitorSnapshot At(DateTimeOffset time) => sensor.Snapshot([sensorProcess], [], devices, [], time);
+    sensor.Receive([], now);
+    Equal(false, At(settled.AddMilliseconds(-1)).Healthy);
+    Equal(CameraStatus.Unknown, At(settled.AddMilliseconds(-1)).Apps.Single().Status);
+    Equal(true, At(settled).Healthy);
+    Equal(CameraStatus.Inactive, At(settled).Apps.Single().Status);
+    sensor.Receive([Activity("camera:one", true)], settled);
+    sensor.Receive([], settled);
+    sensor.Receive([Activity("camera:two", false)], settled);
+    Equal(CameraStatus.Active, At(settled).Apps.Single().Status);
 });
 Test("sensor camera filters and multiple cameras aggregate correctly", () =>
 {
     var sensor = new SensorState();
-    sensor.Receive([Activity("camera:one", true), Activity("camera:two", false)]);
+    sensor.Receive([Activity("camera:one", true), Activity("camera:two", false)], now);
     Equal(CameraStatus.Active, SensorSnapshot(sensor, []).Apps.Single().Status);
     Equal(CameraStatus.Inactive, SensorSnapshot(sensor, ["camera:two"]).Apps.Single().Status);
     Equal(CameraStatus.Active, SensorSnapshot(sensor, ["CAMERA:ONE"]).Apps.Single().Status);
-    sensor.Receive([Activity("camera:one", false), Activity("camera:two", true)]);
+    sensor.Receive([Activity("camera:one", false), Activity("camera:two", true)], now);
     Equal(CameraStatus.Active, SensorSnapshot(sensor, []).Apps.Single().Status);
     Equal(CameraStatus.Inactive, SensorSnapshot(sensor, ["camera:one"]).Apps.Single().Status);
     Equal(false, SensorSnapshot(sensor, ["camera:missing"]).Healthy);
@@ -212,36 +227,36 @@ Test("sensor camera filters and multiple cameras aggregate correctly", () =>
 });
 Test("sensor failures and resume discard state, not inferred camera-off", () =>
 {
-    var sensor = new SensorState(); sensor.Receive([Activity("camera:one", true)]);
+    var sensor = new SensorState(); sensor.Receive([Activity("camera:one", true)], now);
     long epoch = SensorSnapshot(sensor).Epoch;
     sensor.Invalidate("Disconnected");
     Equal(epoch + 1, SensorSnapshot(sensor).Epoch);
     Equal(false, SensorSnapshot(sensor).Healthy);
     Equal(CameraStatus.Unknown, SensorSnapshot(sensor).Apps.Single().Status);
-    sensor.Receive([Activity("camera:one", false)]);
+    sensor.Receive([Activity("camera:one", false)], now);
     Equal(true, SensorSnapshot(sensor).Healthy);
     Equal(CameraStatus.Inactive, SensorSnapshot(sensor).Apps.Single().Status);
 });
 Test("sensor unresolved clients block release, positively foreign clients do not", () =>
 {
     var sensor = new SensorState();
-    sensor.Receive([Activity("camera:one", true, 99)]);
+    sensor.Receive([Activity("camera:one", true, 99)], now);
     Equal(false, SensorSnapshot(sensor).Healthy);
     Equal(CameraStatus.Unknown, SensorSnapshot(sensor).Apps.Single().Status);
     Equal(true, SensorSnapshot(sensor, excluded: [99]).Healthy);
-    sensor.Receive([new("camera:one", "Example Camera", [new(42, true, now.ToFileTime()), new(99, true, now.ToFileTime())])]);
+    sensor.Receive([new("camera:one", "Example Camera", [new(42, true, now.ToFileTime()), new(99, true, now.ToFileTime())])], now);
     Equal(false, SensorSnapshot(sensor).Healthy);
     Equal(CameraStatus.Active, SensorSnapshot(sensor).Apps.Single().Status);
-    sensor.Receive([Activity("camera:two", false)]);
+    sensor.Receive([Activity("camera:two", false)], now);
     Equal(true, SensorSnapshot(sensor, ["camera:two"]).Healthy);
 });
 Test("sensor PID reuse and future report times cannot activate a new identity", () =>
 {
     var sensor = new SensorState();
-    sensor.Receive([Activity("camera:one", true, time: sensorProcess.StartTime - 1)]);
+    sensor.Receive([Activity("camera:one", true, time: sensorProcess.StartTime - 1)], now);
     Equal(false, SensorSnapshot(sensor).Healthy);
     Equal(CameraStatus.Unknown, SensorSnapshot(sensor).Apps.Single().Status);
-    sensor.Receive([Activity("camera:one", true, time: now.AddSeconds(2).ToFileTime())]);
+    sensor.Receive([Activity("camera:one", true, time: now.AddSeconds(2).ToFileTime())], now);
     Equal(false, SensorSnapshot(sensor).Healthy);
 });
 Test("camera filters roundtrip, legacy defaults and invalid identities", () =>
@@ -686,9 +701,9 @@ using (var retryStop = new CancellationTokenSource())
     {
         if (++attempts == 1) throw new System.ComponentModel.Win32Exception(1722, "Process owner query failed.");
         Equal(false, sensor.Snapshot([], [], [], [], DateTimeOffset.UtcNow).Healthy);
-        Equal(false, sensor.Receive(retiredEpoch, [new("camera:retry", "Retry Camera", [])]));
+        Equal(false, sensor.Receive(retiredEpoch, [new("camera:retry", "Retry Camera", [])], DateTimeOffset.UtcNow));
         Equal(false, sensor.Snapshot([], [], [], [], DateTimeOffset.UtcNow).Healthy);
-        Equal(true, sensor.Receive(sensor.Epoch, [new("camera:retry", "Retry Camera", [])]));
+        Equal(true, sensor.Receive(sensor.Epoch, [new("camera:retry", "Retry Camera", [])], DateTimeOffset.UtcNow));
         Equal(true, sensor.Snapshot([], [], [], [], DateTimeOffset.UtcNow).Healthy);
         retryStop.Cancel();
         return Task.CompletedTask;
