@@ -82,7 +82,7 @@ function Reset-State {
         Executable = Join-Path $fixture 'artifacts\publish\CameraLightTray.App\release_win-x64\CameraLightTray.exe'
         Kits = Join-Path $fixture 'kits'
         Runtime = [pscustomobject]@{
-            Name = 'Microsoft.WindowsAppRuntime.2'; Version = '2.5.1.0'; Architecture = 'X64'; IsFramework = $true
+            Name = 'Microsoft.WindowsAppRuntime.2'; Version = '2.7.2.0'; Architecture = 'X64'; IsFramework = $true
             Publisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
         }
     }
