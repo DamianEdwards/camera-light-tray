@@ -93,11 +93,16 @@ migrated into the packaged app.
   after two seconds without stopping the native camera subscription or losing
   reports received in the meantime. Slow camera enumeration cannot stall process
   identities. Actual native failures and resume require fresh observations.
-- Empty or partial notifications are not a camera-off signal. Each monitored
-  camera needs its own reported baseline; updates for another camera do not
-  erase existing activity. Background verification starts a replacement after a
-  minute while the primary keeps handling start/stop events. Only a complete,
-  safely attributed baseline can be promoted; cutover is atomic, rejects older
+- Empty or partial notifications are not a camera-off signal: a reported camera
+  keeps its state until Windows reports it again, and updates for another
+  camera do not erase existing activity. Windows lists only cameras that have a
+  client, but a subscription's first callback can be incomplete, so a monitored
+  camera is unknown until callbacks have settled for two seconds; one still
+  unreported then has no client and counts as idle. Background verification
+  starts a replacement after a minute while the primary keeps handling
+  start/stop events. Only a complete, safely attributed baseline can be
+  promoted, and never while the primary attributes a stream to a camera the
+  replacement has not reported; cutover is atomic, rejects older
   transitions/retired callbacks and preserves debounce/grace continuity.
   Replacement warm-up/failure does not create a scheduled monitoring gap.
   Unknown continues to hold owned lights.
@@ -199,9 +204,9 @@ unavailable camera reports an explicit preview error; it never starts recording.
 
 If monitoring or networking fails temporarily, leave the app running: the
 status explains the failure and recovery is automatic. No reinstall
-or elevation is required. A missing/unreported camera remains unknown;
-select supported trigger cameras explicitly if another virtual or unavailable
-camera cannot provide an activity baseline. Manually entered IP addresses
+or elevation is required. A selected camera that is unavailable remains
+unknown. A camera no app is using is idle even if Windows has never reported
+it. Manually entered IP addresses
 are fixed endpoints; use mDNS discovery for automatic DHCP endpoint updates.
 
 Click the tray icon for quick light controls; the cog opens full settings.
@@ -409,7 +414,10 @@ The active UI source is
 and `IMFSensorActivitiesReportCallback`. Windows supplies current sensor reports,
 device symbolic links, streaming flags, client PIDs and report times. Each
 successful per-camera report replaces that camera's previous state; a partial
-notification does not clear other cameras. State is not reconstructed
+notification does not clear other cameras. Windows omits cameras without a
+client rather than reporting them idle, and the first callback of a
+subscription can omit even a streaming camera, so cameras it has not reported
+count as idle only after two seconds of callbacks. State is not reconstructed
 from guessed start/stop events or stale registry values. Process identities
 are scoped to the current Windows user/session and checked against creation
 time to reject PID reuse. Already-streaming clients can be identified at
