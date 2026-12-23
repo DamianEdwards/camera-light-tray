@@ -8,6 +8,8 @@ signed **Windows x64 and ARM64 Native AOT** MSIX bundle. The Windows App SDK is 
 **shared framework dependency** (the Windows App Runtime), not bundled with the
 app. No .NET runtime installation is needed.
 
+<img width="311" height="531" alt="image" src="https://github.com/user-attachments/assets/d93a5fa8-80f6-4592-88fe-745740b8c860" />
+
 This is not yet a production camera-activity detector. Read the limitations
 below before using it unattended. Automation, login startup and newly discovered
 lights are all opt-in; automation changes no light until you turn it on.
