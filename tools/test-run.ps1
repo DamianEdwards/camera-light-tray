@@ -42,10 +42,12 @@ function Get-ItemProperty {
 function Get-AppxPackage {
     [CmdletBinding()]
     param([string] $Name)
-    Assert ($Name -eq 'Microsoft.WindowsAppRuntime.2') 'Wrong runtime framework queried.'
+    Assert ($Name -eq $runtimeName) 'Wrong runtime framework queried.'
     if ($state.Runtime) { return $state.Runtime }
 }
 function powershell.exe {
+    param([switch] $NoProfile, [switch] $NonInteractive, [string] $Command)
+    Assert ($Command.Contains("Get-AppxPackage -Name '$runtimeName'")) 'Wrong runtime framework queried.'
     $global:LASTEXITCODE = 0
     ConvertTo-Json -InputObject @($state.Runtime | Where-Object { $null -ne $_ }) -Compress
 }
@@ -82,7 +84,7 @@ function Reset-State {
         Executable = Join-Path $fixture 'artifacts\publish\CameraLightTray.App\release_win-x64\CameraLightTray.exe'
         Kits = Join-Path $fixture 'kits'
         Runtime = [pscustomobject]@{
-            Name = 'Microsoft.WindowsAppRuntime.2'; Version = '2.7.2.0'; Architecture = 'X64'; IsFramework = $true
+            Name = $runtimeName; Version = $appxVersion; Architecture = 'X64'; IsFramework = $true
             Publisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
         }
     }
@@ -115,6 +117,11 @@ try {
     }
     $script = Join-Path $fixture 'run.ps1'
     $project = Join-Path $fixture 'src\CameraLightTray.App\CameraLightTray.App.csproj'
+    [xml] $projectXml = Get-Content -LiteralPath $project -Raw
+    $runtimeVersion = [version] $projectXml.SelectSingleNode("//PackageReference[@Include='Microsoft.WindowsAppSDK.Runtime']/@Version").Value
+    $runtimeName = "Microsoft.WindowsAppRuntime.$($runtimeVersion.Major)"
+    $appxVersion = '{0}.{1}.{2}.{3}' -f $runtimeVersion.Major, $runtimeVersion.Minor,
+        [Math]::Max(0, $runtimeVersion.Build), [Math]::Max(0, $runtimeVersion.Revision)
     Test 'default mode invokes Release dotnet run from the repository root' {
         & $script
         Assert ($state.Calls.Count -eq 2) 'Expected SDK check and dotnet run only.'
@@ -173,7 +180,7 @@ try {
             Reset-State
             switch ($field) {
                 missing { $state.Runtime = $null }
-                Version { $state.Runtime.Version = '2.5.0.0' }
+                Version { $state.Runtime.Version = '0.0.0.0' }
                 Architecture { $state.Runtime.Architecture = 'Arm64' }
                 Publisher { $state.Runtime.Publisher = 'Untrusted fixture' }
             }
